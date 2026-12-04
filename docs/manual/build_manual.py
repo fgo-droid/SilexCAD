@@ -276,7 +276,7 @@ def build():
     para.alignment = WD_ALIGN_PARAGRAPH.CENTER
     para.add_run().add_picture(str(IMG / "step_08.png"), width=Cm(13))
     d.add_paragraph()
-    m.p("Version 0.7  ·  Novembre 2026", size=11, color=GREY, align=WD_ALIGN_PARAGRAPH.CENTER)
+    m.p("Version 0.8  ·  Décembre 2026", size=11, color=GREY, align=WD_ALIGN_PARAGRAPH.CENTER)
     m.page_break()
 
     title = m.p("Sommaire", size=20, color=ACCENT)  # not a heading: it must not list itself
@@ -342,18 +342,22 @@ def build():
     m.h2("2.2 Se déplacer en 3D")
     m.table(["Pour…", "Fais…"], [
         ["Zoomer", "Molette de la souris (le zoom se fait vers le curseur)."],
-        ["Déplacer la vue (panoramique)", "Clic **milieu** maintenu, ou `Alt` + `Maj` + clic gauche."],
-        ["Tourner autour de la pièce (orbite)", "`Maj` + clic **milieu** maintenu, ou `Alt` + clic gauche."],
-        ["Tout voir (cadrer)", "Touche `W` ou `Origine`, ou double-clic milieu, ou bouton Fit."],
+        ["Tourner autour de la pièce (orbite)", "Clic **droit** maintenu et glissé (navigation Cura, par défaut). En navigation Fusion : `Maj` + clic **milieu**, ou `Alt` + clic gauche."],
+        ["Déplacer la vue (panoramique)", "`Maj` + clic **droit** glissé (Cura), ou clic **milieu** maintenu."],
+        ["Ouvrir le menu radial", "Un clic droit **sans** bouger la souris."],
+        ["Changer de navigation", "Menu **?** > *Mouse navigation* : Cura (comme le trancheur) ou Fusion."],
+        ["Tout voir (cadrer)", "Touche `Origine`, double-clic milieu ou bouton Fit. `W` cadre la **sélection**."],
         ["Vues standard", "`1` face, `3` droite, `7` dessus, `0` isométrique."],
     ], [5.5, 11.5])
 
     m.h2("2.3 Sélectionner")
     m.bullets([
-        "**Clic gauche** sur une face ou une arête : elle devient bleue (sélectionnée).",
+        "**Clic gauche** sur une pièce : la **pièce entière** est sélectionnée (ses cotes X × Y × Z s'affichent).",
+        "**Nouveau clic** sur la même pièce : tu choisis une **face** ou une **arête** (elle devient bleue).",
         "`Ctrl` + clic : ajoute ou retire un élément de la sélection.",
         "**Double-clic** sur une pièce : sélectionne la **pièce entière**. `Ctrl` + double-clic pour en ajouter d'autres.",
         "`Échap` : vide la sélection.",
+        "Tu préfères viser directement les faces ? Décoche **Un clic sélectionne le corps entier** (*Click selects the whole body*) dans le menu **?**.",
         "En survolant un élément, son **nom** s'affiche en bas à droite de la vue (voir § 4.10, utile pour comprendre les références).",
     ])
 
@@ -714,7 +718,7 @@ def build():
         ["Document", "`new_document`, `open_document`, `get_active_document_info`, `save_design` (les deux premiers refusent d'effacer un travail non enregistré, sauf `discard_changes=true`)"],
         ["Inspection", "`get_model_tree`, `inspect_body` (volume, validité), `query_topology` (faces et arêtes), `list_solids`, `capture_viewport`, `verify_dimensions` (cotes finies comparées aux cotes voulues)"],
         ["Esquisse", "`create_sketch`, `sketch_add_geometry`, `sketch_add_constraints`, `sketch_import_vector` (SVG / DXF), `sketch_set_canvas` (image de référence)"],
-        ["Opérations", "`extrude`, `revolve`, `fillet_or_chamfer`, `shell`, `combine`, `mirror`, `linear_pattern`, `circular_pattern`, `sweep`, `loft`, `create_box`, `create_cylinder`, `press_pull`, `create_rib`, `create_thread`, `create_emboss_text`"],
+        ["Opérations", "`extrude`, `revolve`, `fillet_or_chamfer`, `shell`, `combine`, `mirror`, `linear_pattern`, `circular_pattern`, `sweep`, `loft`, `create_box`, `create_cylinder`, `create_sphere`, `create_cone`, `create_torus`, `create_prism`, `create_wedge`, `align_bounding_boxes`, `press_pull`, `create_rib`, `create_thread`, `create_emboss_text`"],
         ["Corps et faces", "`remove_body`, `defeature_faces`, `split_body`, `transform_body`, `align_bodies`, `create_construction_plane`"],
         ["Makers", "`create_fastener_hole`, `list_components`, `insert_component`, `create_enclosure`, `lay_flat_on_bed`, `check_build_volume`, `check_printability`"],
         ["Paramètres", "`get_parameters`, `set_parameter`, `delete_parameter` ; `update_feature_parameter` accepte une `expression`"],
@@ -890,6 +894,8 @@ def build():
     m.bullets([
         "Clique une **face** pour une vue standard, une **arête** (bande au bord d'une face) pour une vue à 45°, un "
         "**coin** pour une vue isométrique. La zone survolée s'allume en bleu, la caméra pivote en douceur (~200 ms).",
+        "**Fais glisser** le cube (clic gauche maintenu) pour tourner librement autour de la pièce. Relâché à moins de "
+        "8° d'une vue standard, il s'y aimante.",
         "Le bouton **Maison** (en haut à gauche du cube) revient à la vue isométrique et cadre toute la pièce.",
         "Quand la vue est alignée sur une face, deux **flèches courbes** font pivoter la vue de 90° dans un sens ou dans l'autre.",
     ])
@@ -1232,6 +1238,26 @@ def build():
         "Les bibliothèques utilisées gardent leur propre licence (OpenCascade, Qt, PlaneGCS, FreeType…). La liste complète "
         "est dans `THIRD-PARTY-NOTICES.txt`, à côté de `silex.exe`. La police Liberation Sans est sous licence SIL OFL.",
     ])
+
+    m.h2("4.42 v0.8 — Déplacer, aligner et copier les pièces à la main")
+    m.p("Silex se manipule désormais comme un jeu de construction : on attrape une pièce, on la pose, on l'aligne. "
+        "Chaque geste reste une étape de la timeline, donc annulable et modifiable.")
+    m.table(["Pour…", "Fais…"], [
+        ["Déplacer une pièce", "Sélectionne-la : 3 **flèches** et 3 **arcs** apparaissent. Tire une flèche pour glisser, un arc pour tourner. `Ctrl` : pas de la grille / 15°. `Échap` annule."],
+        ["La pousser au clavier", "Flèches du clavier : un pas de grille (`Maj` : ×10). `PgUp` / `PgDn` ou `Ctrl+↑↓` : vers le haut / le bas."],
+        ["Aligner plusieurs pièces", "Sélectionne-les puis `L` : clique une des pastilles (bord gauche, centre, bord droit… sur X, Y ou Z)."],
+        ["Dupliquer", "`D` : la copie est posée au même endroit et sélectionnée, déplace-la aussitôt."],
+        ["Copier / coller", "`Ctrl+C` puis `Ctrl+V`, aussi vers un autre fichier ou une autre fenêtre Silex."],
+        ["Cadrer ce qui est sélectionné", "`W` (`Origine` cadre tout)."],
+        ["Trouver une commande", "`Ctrl+K` puis tape un mot, en français ou en anglais (« congé », « sphère », « export »)."],
+    ], [5.0, 12.0])
+    m.p("Nouvelles formes dans **Create ▾** : **sphère**, **cône** (diamètre du haut à 0 pour une pointe, sinon tronc "
+        "de cône), **tore** (anneau), **prisme** régulier (3 à 64 côtés, 6 = écrou) et **coin** (rampe). Elles se posent "
+        "sur un plan ou une face comme la boîte et le cylindre, et peuvent ajouter ou enlever de la matière.")
+    m.box("tip", "Plusieurs déplacements de suite sur la même pièce ne créent qu'**une** étape Move dans la timeline : "
+                 "elle reste lisible.")
+    m.p("**Langue** : menu **?** > *Language / Langue* (automatique, Français, English), puis relance Silex. "
+        "Les libellés du ViewCube et les messages du noyau restent en anglais.")
     m.page_break()
 
     # ---------------------------------------------------------------- 5. troubleshooting
@@ -1259,7 +1285,8 @@ def build():
     # ---------------------------------------------------------------- 6. cheat sheet
     m.h1("6. Aide-mémoire des raccourcis")
     m.table(["Contexte", "Raccourcis"], [
-        ["Modélisation directe", "`Q` pousser / tirer · `Maj+B` boîte · `Maj+Y` cylindre · ViewCube : clic face / arête / coin, Maison"],
+        ["Modélisation directe", "`Q` pousser / tirer · `Maj+B` boîte · `Maj+Y` cylindre · Create ▾ : sphère, cône, tore, prisme, coin · ViewCube : clic face / arête / coin, glisser = orbite, Maison"],
+        ["Pièces (v0.8)", "clic : pièce entière, 2e clic : face / arête · flèches / arcs du gizmo · flèches clavier (`Maj` ×10, `PgUp`/`PgDn`) · `L` aligner · `D` dupliquer · `Ctrl+C` / `Ctrl+V` · `W` cadrer la sélection · `Ctrl+K` chercher une commande"],
         ["Corps & faces (v0.4)", "`Suppr` supprimer corps / face (étape annulable) · `V` masquer / montrer · clic droit : Isolate, Move / Copy, Align, Split body"],
         ["Apprendre (v0.4)", "`F1` mode guidé · Expliquer (esquisse) · Hint · Guided tour"],
         ["Makers (v0.5)", "`Maj+H` perçage / insert · Create ▾ : Insert Component, Enclosure Wizard · Modify ▾ : Lay Flat on Bed · Bed (barre d'état) · Learn : défis, Créer une leçon, Tuteur IA · bouton de profil Essentiel / Complet"],
@@ -1273,7 +1300,8 @@ def build():
         ["Contraintes", "`H` horizontal · `V` vertical · `I` coïncident · `P` parallèle · `K` perpendiculaire · `Maj+T` tangent · `Q` égal · `F` bloquer · `M` milieu · `S` symétrie · `O` concentrique"],
         ["Fichier", "`Ctrl+N` nouveau · `Ctrl+O` ouvrir · `Ctrl+S` enregistrer · `Ctrl+I` importer STEP · `Ctrl+E` STEP · `Ctrl+Maj+E` STL · `Ctrl+3` 3MF"],
         ["Édition", "`Ctrl+Z` annuler · `Ctrl+Y` rétablir · `Entrée` valider · `Échap` annuler / désélectionner"],
-        ["Souris", "Molette : zoom · Milieu : panoramique · `Maj`+milieu ou `Alt`+gauche : orbite · Clic droit maintenu : menu radial · Double-clic : pièce entière"],
+        ["Souris (Cura, défaut)", "Molette : zoom · Droit glissé : orbite · `Maj`+droit glissé : panoramique · Clic droit simple : menu radial"],
+        ["Souris (Fusion)", "Molette : zoom · Milieu : panoramique · `Maj`+milieu ou `Alt`+gauche : orbite · Clic droit maintenu : menu radial"],
     ], [3.0, 14.0])
 
     d.save(OUT)

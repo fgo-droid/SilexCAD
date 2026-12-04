@@ -1,5 +1,6 @@
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QIcon>
 #include <QMessageBox>
 #include <QStatusBar>
 #include <QTimer>
@@ -14,11 +15,13 @@
 #include "Theme.h"
 #include "ipc/IpcCommandDispatcher.hpp"
 #include "ipc/IpcServer.hpp"
+#include "Translator.h"
 
 int main(int argc, char* argv[])
 {
     QApplication app(argc, argv);
     QApplication::setApplicationName("Silex");
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/silex.png")));
     QApplication::setApplicationVersion(silex::ui::kSilexVersion);
     QApplication::setOrganizationName("Silex");
 
@@ -34,13 +37,15 @@ int main(int argc, char* argv[])
     QCommandLineOption editOpt("edit", "Open the editor of the feature named <name> (docs, demos).", "name");
     QCommandLineOption toolOpt("tool", "Open a v0.3 tool once loaded: measure, interference, section, drawing, properties.",
                                "name");
+    QCommandLineOption langOpt("lang", "User interface language: fr or en (default: Help menu choice, else the system).",
+                               "lang");
     QCommandLineOption sizeOpt("size", "Window size WIDTHxHEIGHT (e.g. 1366x768, to check small screens).", "size");
     QCommandLineOption tutorOpt("tutor-mode", "Socratic AI tutor: the IPC / MCP server only accepts observation commands.");
     QCommandLineOption doctorOpt("doctor", "Check the installation (resources, OpenCascade, PlaneGCS, user folders, "
                                            "IPC/MCP, Python) and print [OK]/[WARN]/[FAIL]. Exit code 0 = operational.");
     QCommandLineOption noRecovery("no-recovery", "Do not offer to restore autosaved designs at start-up.");
     QCommandLineOption recoverOpt("recover", "Restore the autosave <file> (*.autosave.json) without asking.", "file");
-    parser.addOptions({demo, shot, headless, pipe, noIpc, editOpt, toolOpt, sizeOpt, tutorOpt, doctorOpt, noRecovery,
+    parser.addOptions({demo, shot, headless, pipe, noIpc, editOpt, toolOpt, langOpt, sizeOpt, tutorOpt, doctorOpt, noRecovery,
                        recoverOpt});
     parser.addPositionalArgument("design", "A .silex design to open.");
     parser.process(app);
@@ -78,6 +83,8 @@ int main(int argc, char* argv[])
     }
 
     // ---- interactive ---------------------------------------------------------------------
+    // v0.8: French / English user interface (JSON dictionaries embedded under :/i18n/)
+    silex::ui::installUiTranslator(parser.isSet(langOpt) ? parser.value(langOpt) : silex::ui::uiLanguage());
     silex::ui::applyDarkTheme(app);
     silex::ui::MainWindow w;
     w.resize(1500, 920);

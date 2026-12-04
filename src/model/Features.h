@@ -32,6 +32,12 @@ inline constexpr const char* Loft = "Loft";
 inline constexpr const char* OffsetFace = "OffsetFace";  ///< Press / Pull on a planar face
 inline constexpr const char* Box = "Box";
 inline constexpr const char* Cylinder = "Cylinder";
+// v0.8: more quick primitives (sphere, cone, torus, prism, wedge)
+inline constexpr const char* Sphere = "Sphere";
+inline constexpr const char* Cone = "Cone";
+inline constexpr const char* Torus = "Torus";
+inline constexpr const char* Prism = "Prism";  ///< regular polygonal prism
+inline constexpr const char* Wedge = "Wedge";  ///< right-angled wedge (ramp)
 // v0.4 lot 0: direct management of bodies and faces
 inline constexpr const char* RemoveBody = "RemoveBody";
 inline constexpr const char* DefeatureFace = "DefeatureFace";
@@ -208,14 +214,21 @@ struct OffsetFaceParams
     Uuid body;              ///< body owning the face (informative: the face reference decides)
 };
 
-/// Quick parametric primitive (Box / Cylinder) placed on an origin plane or a planar face,
-/// without a sketch. Box: length along the plane X, width along Y, height along the normal.
+/// Quick parametric primitive placed on an origin plane or a planar face, without a sketch.
+/// The shape rests on the plane, centered on (centerX, centerY); `height` is measured along the
+/// plane normal (negative = other side). Per type:
+///   Box / Wedge: length along the plane X, width along Y (Wedge: vertical face at X min, slope down to X max);
+///   Cylinder: diameter;  Cone: diameter at the base, topDiameter at the top (0 = pointed);
+///   Prism: `sides` sides, diameter of the circumscribed circle, a flat side towards Y min;
+///   Sphere: |height| is the diameter;  Torus: outer diameter, |height| is the tube diameter.
 struct PrimitiveParams
 {
     SketchPlaneRef plane;
     double centerX = 0, centerY = 0;  ///< center of the base, in plane coordinates
-    double length = 20, width = 20;   ///< Box
-    double diameter = 20;             ///< Cylinder
+    double length = 20, width = 20;   ///< Box, Wedge
+    double diameter = 20;             ///< Cylinder, Cone (base), Prism (circumscribed), Torus (outer)
+    double topDiameter = 0;           ///< Cone
+    int sides = 6;                    ///< Prism
     double height = 10;               ///< along the plane normal (negative = other side)
     BooleanOp op = BooleanOp::NewBody;
     Uuid targetBody;

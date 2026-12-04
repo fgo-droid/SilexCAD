@@ -370,6 +370,84 @@ def create_cylinder(diameter_mm: float, height_mm: float, center: list[float] | 
     return client.call("create_cylinder", **params)
 
 
+def _primitive(method: str, params: dict[str, Any], center, plane_or_face_id, offset_mm, operation, target_body_id):
+    params.update(center=center or [0.0, 0.0], plane_or_face_id=plane_or_face_id, offset_mm=offset_mm,
+                  operation=operation)
+    if target_body_id:
+        params["target_body_id"] = target_body_id
+    return client.call(method, **params)
+
+
+@mcp.tool()
+def create_sphere(diameter_mm: float, center: list[float] | None = None, plane_or_face_id: str = "XY",
+                  offset_mm: float = 0.0, below: bool = False,
+                  operation: Literal["new_body", "join", "cut", "intersect"] = "new_body",
+                  target_body_id: str | None = None) -> dict:
+    """Parametric sphere resting on the plane / face (tangent to it at `center`); below=True puts it on the
+    other side. Same placement rules as create_box."""
+    return _primitive("create_sphere", dict(diameter_mm=diameter_mm, below=below), center, plane_or_face_id,
+                      offset_mm, operation, target_body_id)
+
+
+@mcp.tool()
+def create_cone(diameter_mm: float, height_mm: float, top_diameter_mm: float = 0.0,
+                center: list[float] | None = None, plane_or_face_id: str = "XY", offset_mm: float = 0.0,
+                operation: Literal["new_body", "join", "cut", "intersect"] = "new_body",
+                target_body_id: str | None = None) -> dict:
+    """Parametric cone or truncated cone: base diameter on the plane, top_diameter_mm at height_mm (0 = sharp
+    tip; a negative height builds it on the other side). Same placement rules as create_box."""
+    return _primitive("create_cone", dict(diameter_mm=diameter_mm, height_mm=height_mm,
+                                          top_diameter_mm=top_diameter_mm),
+                      center, plane_or_face_id, offset_mm, operation, target_body_id)
+
+
+@mcp.tool()
+def create_torus(outer_diameter_mm: float, tube_diameter_mm: float, center: list[float] | None = None,
+                 plane_or_face_id: str = "XY", offset_mm: float = 0.0, below: bool = False,
+                 operation: Literal["new_body", "join", "cut", "intersect"] = "new_body",
+                 target_body_id: str | None = None) -> dict:
+    """Parametric torus (ring) lying on the plane: outer_diameter_mm overall, tube_diameter_mm thick
+    (outer must be more than twice the tube). Same placement rules as create_box."""
+    return _primitive("create_torus", dict(outer_diameter_mm=outer_diameter_mm,
+                                           tube_diameter_mm=tube_diameter_mm, below=below),
+                      center, plane_or_face_id, offset_mm, operation, target_body_id)
+
+
+@mcp.tool()
+def create_prism(sides: int, diameter_mm: float, height_mm: float, center: list[float] | None = None,
+                 plane_or_face_id: str = "XY", offset_mm: float = 0.0,
+                 operation: Literal["new_body", "join", "cut", "intersect"] = "new_body",
+                 target_body_id: str | None = None) -> dict:
+    """Regular polygon prism (3 to 64 sides, e.g. 6 = hexagon nut blank): diameter_mm is the circumscribed
+    circle, one flat side faces -Y. Same placement rules as create_box."""
+    return _primitive("create_prism", dict(sides=sides, diameter_mm=diameter_mm, height_mm=height_mm),
+                      center, plane_or_face_id, offset_mm, operation, target_body_id)
+
+
+@mcp.tool()
+def create_wedge(length_mm: float, width_mm: float, height_mm: float, center: list[float] | None = None,
+                 plane_or_face_id: str = "XY", offset_mm: float = 0.0,
+                 operation: Literal["new_body", "join", "cut", "intersect"] = "new_body",
+                 target_body_id: str | None = None) -> dict:
+    """Wedge (right-angled ramp): rectangle length x width on the plane, vertical face at the low-X end,
+    sloping down to the high-X end. Same placement rules as create_box."""
+    return _primitive("create_wedge", dict(length_mm=length_mm, width_mm=width_mm, height_mm=height_mm),
+                      center, plane_or_face_id, offset_mm, operation, target_body_id)
+
+
+@mcp.tool()
+def align_bounding_boxes(body_ids: list[str], axis: Literal["x", "y", "z"] = "x",
+                         align: Literal["min", "center", "max"] = "min",
+                         reference_body_id: str | None = None) -> dict:
+    """Align bodies along one world axis on the min / center / max of their common bounding box (or of
+    reference_body_id). One Move step per moved body, all in a single undo step.
+    For face-to-face contact use align_bodies instead."""
+    params: dict[str, Any] = dict(body_ids=body_ids, axis=axis, align=align)
+    if reference_body_id:
+        params["reference_body_id"] = reference_body_id
+    return client.call("align_bounding_boxes", **params)
+
+
 @mcp.tool()
 def press_pull(face_id: str, distance_mm: float) -> dict:
     """Press / Pull a planar face of a solid (face id from query_topology): positive distance pulls it out

@@ -252,6 +252,23 @@ void ViewCube::paintEvent(QPaintEvent*)
 
 void ViewCube::mouseMoveEvent(QMouseEvent* e)
 {
+    if (m_pressed) {
+        const QPointF d0 = e->position() - m_pressPos;
+        if (!m_dragging && std::abs(d0.x()) + std::abs(d0.y()) >= 4) {
+            m_dragging = true;
+            m_hoverButton = Button::None;
+            m_hoverRegion = false;
+            setCursor(Qt::ClosedHandCursor);
+        }
+        if (m_dragging) {
+            const QPointF d = e->position() - m_lastPos;
+            m_lastPos = e->position();
+            // the cube is small: turn faster than in the viewport (about 0.7 degree per pixel)
+            m_vp->orbitBy(float(d.x()) * 2.f, float(d.y()) * 2.f);
+            e->accept();
+            return;
+        }
+    }
     const Button b = buttonAt(e->position());
     QVector3D dir;
     const bool region = b == Button::None && regionAt(e->position(), &dir);
@@ -276,14 +293,59 @@ void ViewCube::mousePressEvent(QMouseEvent* e)
     e->accept();
     if (e->button() != Qt::LeftButton)
         return;
-    switch (buttonAt(e->position())) {
+    m_pressed = true;
+    m_dragging = false;
+    m_pressPos = m_lastPos = e->position();
+}
+
+void ViewCube::mouseReleaseEvent(QMouseEvent* e)
+{
+    e->accept();
+    if (e->button() != Qt::LeftButton || !m_pressed)
+        return;
+    m_pressed = false;
+    if (m_dragging) {
+        m_dragging = false;
+        unsetCursor();
+        snapToNearestView();
+        return;
+    }
+    clickAt(e->position());
+}
+
+/// After a drag, a view within ~8 degrees of a face / edge / corner view snaps onto it (Z stays up, as
+/// for a click on that region).
+void ViewCube::snapToNearestView()
+{
+    const QVector3D toEye = -m_vp->camera().forward();
+    QVector3D best;
+    float bestDot = std::cos(8.f * float(M_PI) / 180.f);
+    for (int x = -1; x <= 1; ++x)
+        for (int y = -1; y <= 1; ++y)
+            for (int z = -1; z <= 1; ++z) {
+                const QVector3D d{float(x), float(y), float(z)};
+                if (d.isNull())
+                    continue;
+                const float dot = QVector3D::dotProduct(d.normalized(), toEye);
+                if (dot > bestDot) {
+                    bestDot = dot;
+                    best = d;
+                }
+            }
+    if (!best.isNull())
+        m_vp->animateTo(orientationLookingFrom(best), {}, {}, kAnimMs);
+}
+
+void ViewCube::clickAt(QPointF pos)
+{
+    switch (buttonAt(pos)) {
         case Button::Home: m_vp->homeView(); return;
         case Button::RollLeft:
         case Button::RollRight: {
             QVector3D axis;
             if (!alignedOnFace(&axis))
                 return;
-            const float angle = buttonAt(e->position()) == Button::RollRight ? -90.f : 90.f;
+            const float angle = buttonAt(pos) == Button::RollRight ? -90.f : 90.f;
             // the camera looks along -axis: roll around that viewing direction
             const QQuaternion roll = QQuaternion::fromAxisAndAngle(-axis, angle);
             m_vp->animateTo((roll * m_vp->camera().rotation).normalized(), {}, {}, kAnimMs);
@@ -292,7 +354,7 @@ void ViewCube::mousePressEvent(QMouseEvent* e)
         default: break;
     }
     QVector3D dir;
-    if (regionAt(e->position(), &dir))
+    if (regionAt(pos, &dir))
         m_vp->animateTo(orientationLookingFrom(dir), {}, {}, kAnimMs);
 }
 

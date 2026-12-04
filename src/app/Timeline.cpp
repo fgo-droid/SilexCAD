@@ -37,6 +37,11 @@ IconId iconFor(const std::string& type)
     if (type == FeatureType::OffsetFace) return IconId::PressPull;
     if (type == FeatureType::Box) return IconId::Box;
     if (type == FeatureType::Cylinder) return IconId::Cylinder;
+    if (type == FeatureType::Sphere) return IconId::Sphere;
+    if (type == FeatureType::Cone) return IconId::Cone;
+    if (type == FeatureType::Torus) return IconId::Torus;
+    if (type == FeatureType::Prism) return IconId::Prism;
+    if (type == FeatureType::Wedge) return IconId::Wedge;
     if (type == FeatureType::RemoveBody) return IconId::Cancel;
     if (type == FeatureType::DefeatureFace) return IconId::DeleteFace;
     if (type == FeatureType::SplitBody) return IconId::SplitBody;

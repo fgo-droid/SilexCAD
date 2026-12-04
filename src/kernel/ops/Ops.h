@@ -21,8 +21,8 @@ std::unique_ptr<ParametricFeature> makeOpCircularPattern(const FeatureNode& n);
 std::unique_ptr<ParametricFeature> makeOpSweep(const FeatureNode& n);
 std::unique_ptr<ParametricFeature> makeOpLoft(const FeatureNode& n);
 std::unique_ptr<ParametricFeature> makeOpOffsetFace(const FeatureNode& n);
-std::unique_ptr<ParametricFeature> makeOpBox(const FeatureNode& n);
-std::unique_ptr<ParametricFeature> makeOpCylinder(const FeatureNode& n);
+/// Every quick primitive (Box, Cylinder, Sphere, Cone, Torus, Prism, Wedge): the node type decides.
+std::unique_ptr<ParametricFeature> makeOpPrimitive(const FeatureNode& n);
 std::unique_ptr<ParametricFeature> makeOpRemoveBody(const FeatureNode& n);
 std::unique_ptr<ParametricFeature> makeOpDefeature(const FeatureNode& n);
 std::unique_ptr<ParametricFeature> makeOpSplitBody(const FeatureNode& n);

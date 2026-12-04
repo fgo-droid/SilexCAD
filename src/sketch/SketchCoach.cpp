@@ -287,6 +287,11 @@ TypeText typeText(const std::string& t)
         {FeatureType::OffsetFace, {"un Pousser / Tirer", "a Press / Pull", "Press/Pull"}},
         {FeatureType::Box, {"une boîte", "a box", "Box"}},
         {FeatureType::Cylinder, {"un cylindre", "a cylinder", "Cylinder"}},
+        {FeatureType::Sphere, {"une sphère", "a sphere", "Sphere"}},
+        {FeatureType::Cone, {"un cône", "a cone", "Cone"}},
+        {FeatureType::Torus, {"un tore", "a torus", "Torus"}},
+        {FeatureType::Prism, {"un prisme", "a prism", "Prism (polygon)"}},
+        {FeatureType::Wedge, {"un coin", "a wedge", "Wedge"}},
         {FeatureType::DefeatureFace, {"une suppression de faces", "a face deletion", "Delete Face"}},
         {FeatureType::SplitBody, {"une scission", "a split", "Split Body"}},
         {FeatureType::TransformBody, {"un déplacement", "a move", "Move/Copy"}},
@@ -364,9 +369,19 @@ Json lessonFromProject(const DocState& doc, const ModelSnapshot& snap, const std
             dim("/length", "longueur", "length");
             dim("/height", "hauteur", "height");
         }
-        else if (n->type == FeatureType::Cylinder) {
+        else if (n->type == FeatureType::Cylinder || n->type == FeatureType::Cone || n->type == FeatureType::Prism) {
             dim("/diameter", "diamètre", "diameter");
             dim("/height", "hauteur", "height");
+        }
+        else if (n->type == FeatureType::Wedge) {
+            dim("/length", "longueur", "length");
+            dim("/height", "hauteur", "height");
+        }
+        else if (n->type == FeatureType::Sphere)
+            dim("/height", "diamètre", "diameter");
+        else if (n->type == FeatureType::Torus) {
+            dim("/diameter", "diamètre extérieur", "outer diameter");
+            dim("/height", "diamètre du tube", "tube diameter");
         }
         else if (n->type == FeatureType::CircularPattern)
             dim("/count", "nombre", "count", "");

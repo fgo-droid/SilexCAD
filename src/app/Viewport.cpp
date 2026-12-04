@@ -206,7 +206,31 @@ void Viewport::fitAll(bool animated)
     }
 }
 
+void Viewport::fitBox(const BBox& box, bool animated)
+{
+    if (!box.valid())
+        return;
+    Camera c = m_camera;
+    c.fit(box);  // keeps m_camera.sceneRadius: the whole scene still decides the clipping range
+    if (animated)
+        animateTo(m_camera.rotation, c.target, c.distance);
+    else {
+        m_camera.target = c.target;
+        m_camera.distance = c.distance;
+        update();
+    }
+}
+
 void Viewport::setStandardView(int which) { animateTo(Camera::standardView(which)); }
+
+void Viewport::orbitBy(float dx, float dy)
+{
+    m_anim->stop();
+    m_camera.orbit(dx, dy);
+    update();
+    refreshOverlay();
+    emit cameraChanged();
+}
 
 void Viewport::homeView()
 {
@@ -679,6 +703,9 @@ void Viewport::updateColors(QRhiResourceUpdateBatch* u)
                 c = Colors::Selected;
             else if (hv.kind == SelKind::Face && hv.object == int(b) && hv.index == f)
                 c = Colors::Hover;
+            else if (hv.kind == SelKind::Body && hv.object == int(b) && !wholeBody)  // v0.8: body-first hover
+                c = QColor((c.red() + Colors::Hover.red()) / 2, (c.green() + Colors::Hover.green()) / 2,
+                           (c.blue() + Colors::Hover.blue()) / 2);
             if (dim < 1.f)
                 c = c.darker(125);
             pushColor(cols, c, alpha);
@@ -916,6 +943,13 @@ void Viewport::mousePressEvent(QMouseEvent* e)
     m_lastPos = e->position();
     const bool alt = e->modifiers() & Qt::AltModifier;
     const bool shift = e->modifiers() & Qt::ShiftModifier;
+    // Cura-style: the right button becomes a drag (orbit / Shift: pan) past a few pixels,
+    // otherwise its release opens the marking menu (see mouseReleaseEvent).
+    if (m_navStyle == NavStyle::Cura && e->button() == Qt::RightButton) {
+        m_rightPending = true;
+        m_rightPressPos = e->position();
+        return;
+    }
     // Fusion-style navigation: MMB = pan, Shift+MMB = orbit. Laptop: Alt+LMB orbit, Alt+Shift+LMB pan.
     if (e->button() == Qt::MiddleButton) {
         m_nav = shift ? Nav::Orbit : Nav::Pan;
@@ -933,6 +967,14 @@ void Viewport::mousePressEvent(QMouseEvent* e)
 
 void Viewport::mouseMoveEvent(QMouseEvent* e)
 {
+    if (m_rightPending) {
+        const QPointF d = e->position() - m_rightPressPos;
+        if (std::abs(d.x()) + std::abs(d.y()) < 5)
+            return;
+        m_rightPending = false;
+        m_nav = (e->modifiers() & Qt::ShiftModifier) ? Nav::Pan : Nav::Orbit;
+        m_anim->stop();
+    }
     if (m_nav != Nav::None) {
         const QPointF d = e->position() - m_lastPos;
         m_lastPos = e->position();
@@ -951,6 +993,17 @@ void Viewport::mouseMoveEvent(QMouseEvent* e)
 
 void Viewport::mouseReleaseEvent(QMouseEvent* e)
 {
+    if (m_rightPending && e->button() == Qt::RightButton) {
+        // A right click without drag: replay it to the client as a press + release (marking menu).
+        m_rightPending = false;
+        QMouseEvent press(QEvent::MouseButtonPress, m_rightPressPos, mapToGlobal(m_rightPressPos), Qt::RightButton,
+                          Qt::RightButton, e->modifiers());
+        if (m_client) {
+            m_client->viewportMousePress(&press);
+            m_client->viewportMouseRelease(e);
+        }
+        return;
+    }
     if (m_nav != Nav::None) {
         m_nav = Nav::None;
         return;

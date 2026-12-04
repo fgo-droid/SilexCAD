@@ -56,13 +56,23 @@ public:
     void setBed(const BedSpec& bed);
     void highlightChanged();  ///< call when the client's HighlightState changed
 
+    /// Mouse navigation preset. Fusion: middle = pan, Shift+middle = orbit, right = marking menu.
+    /// Cura: right-drag = orbit, Shift+right-drag = pan, right click (no drag) = marking menu, middle = pan.
+    enum class NavStyle { Fusion, Cura };
+    void setNavStyle(NavStyle s) { m_navStyle = s; }
+    NavStyle navStyle() const { return m_navStyle; }
+
     Camera& camera() { return m_camera; }
     const Camera& camera() const { return m_camera; }
     void animateTo(const QQuaternion& rot, std::optional<QVector3D> target = {}, std::optional<float> distance = {},
                    int durationMs = 320);
     void fitAll(bool animated = true);
+    /// Frames `box` (the selection) without changing the view direction.
+    void fitBox(const BBox& box, bool animated = true);
     /// Default isometric view, fitted on the model (ViewCube Home button, key 0 + W).
     void homeView();
+    /// Free orbit by a mouse delta in pixels (ViewCube drag); stops a running view animation.
+    void orbitBy(float dxPixels, float dyPixels);
     void setStandardView(int which);
 
     SelItem pickAt(QPointF px, uint32_t filter) const;
@@ -145,6 +155,9 @@ private:
     ViewCube* m_viewCube = nullptr;  ///< ergonomics lot: orientation cube (top-right)
     enum class Nav { None, Orbit, Pan } m_nav = Nav::None;
     QPointF m_lastPos;
+    NavStyle m_navStyle = NavStyle::Cura;
+    bool m_rightPending = false;  ///< Cura style: right button down, not yet a drag
+    QPointF m_rightPressPos;
     float m_gridStep = 0;
     BedSpec m_bed;
     bool m_bedDirty = false;

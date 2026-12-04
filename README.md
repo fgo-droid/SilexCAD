@@ -12,7 +12,7 @@ Dessine, cote, imprime. Change une cote, tout suit.
 deux micro HDMI, la prise audio et la carte micro SD, entretoises, couvercle ventilé avec logo gravé.
 À ouvrir dans [`examples/boitier_raspberry_pi4.silex`](examples/boitier_raspberry_pi4.silex).*
 
-### [⬇️ Télécharger Silex 0.7 pour Windows](https://github.com/fgo-droid/SilexCAD/releases/download/v0.7.0/Silex-0.7.0-windows-x64.zip)
+### [⬇️ Télécharger Silex 0.8 pour Windows](https://github.com/fgo-droid/SilexCAD/releases/download/v0.8.0/Silex-0.8.0-windows-x64.zip)
 
 *Gratuit · 48 Mo · rien à installer · Windows 10 et 11 (64 bits)*
 
@@ -49,14 +49,24 @@ angles.
 
 ![L'éditeur d'esquisse](docs/manual/img/sketchpro_editor.png)
 
-### Écrire sur tes pièces, avec des textes qui se mettent à jour 🆕
+### Manipuler tes pièces comme des briques 🆕
+
+Clique une pièce : elle est sélectionnée en entier et ses dimensions s'affichent. Tire ses flèches pour la
+déplacer, ses arcs pour la tourner, ou pousse-la au clavier. `L` aligne plusieurs pièces, `D` les duplique,
+`Ctrl+C` / `Ctrl+V` les copie d'un fichier à l'autre. Sphère, cône, tore, prisme et coin rejoignent la boîte et le
+cylindre. Chaque geste reste une étape modifiable de ta recette.
+
+Tu viens de Cura ? La navigation est la même : clic droit pour tourner, `Maj` + clic droit pour déplacer la vue.
+Et l'interface est en français. Une commande introuvable ? `Ctrl+K`, tape son nom, `Entrée`.
+
+### Écrire sur tes pièces, avec des textes qui se mettent à jour
 
 Grave un nom, une version ou une cote sur ta pièce, en relief ou en creux. Écris `Boîte {largeur} mm` : si tu
 changes la largeur de 80 à 100 mm, le texte devient « Boîte 100 mm » tout seul.
 
 ![Texte en relief et gravé, étoile importée d'un SVG](docs/manual/img/v07_overview.png)
 
-### Importer tes dessins et tes photos 🆕
+### Importer tes dessins et tes photos
 
 - **SVG et DXF** : récupère un logo d'Inkscape ou un contour de découpe laser, et transforme-le en volume.
 - **Photo de référence** : pose la pièce cassée à côté d'une règle, prends-la en photo, glisse la photo sous ton
@@ -99,7 +109,7 @@ Arduino…), import de fichiers STEP de fabricants.
 
 Silex fonctionne sous **Windows 10 et 11 (64 bits)**.
 
-1. Télécharge [**Silex-0.7.0-windows-x64.zip**](https://github.com/fgo-droid/SilexCAD/releases/download/v0.7.0/Silex-0.7.0-windows-x64.zip)
+1. Télécharge [**Silex-0.8.0-windows-x64.zip**](https://github.com/fgo-droid/SilexCAD/releases/download/v0.8.0/Silex-0.8.0-windows-x64.zip)
    (48 Mo). Les autres versions et leurs notes sont sur la page [Releases](https://github.com/fgo-droid/SilexCAD/releases).
 2. Décompresse-le où tu veux : bureau, `C:\Silex`, clé USB…
 3. Double-clique sur `silex.exe`. C'est tout.

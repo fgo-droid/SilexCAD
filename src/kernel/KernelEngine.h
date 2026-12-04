@@ -182,6 +182,15 @@ public:
                                                  const Uuid& bodyId = {});
     static std::optional<std::string> exportStl(const DocState& state, const std::string& path,
                                                 const Uuid& bodyId = {}, double linearDeflection = 0.05);
+    /// v0.8 copy / paste: the given bodies of the recomputed document as embeddable B-Rep strings,
+    /// with their display names (unknown ids are skipped).
+    struct BodyBrep
+    {
+        Uuid id;
+        std::string name;
+        std::string brep;
+    };
+    static std::vector<BodyBrep> bodiesAsBrep(const DocState& state, const std::vector<Uuid>& bodies);
     /// Reads a STEP file and returns the shape as an embeddable B-Rep string.
     static std::string importStepAsBrep(const std::string& path);  // throws std::runtime_error
     /// v0.5 lot 2: computes the facts the given lesson criteria need beyond collectFacts (collisions,

@@ -238,7 +238,8 @@ void TransformEditor::paintOverlay(QPainter& p)
     QString hint;
     if (m_slot != Slot::Targets)
         hint = isMirror() ? QObject::tr("Click a planar face to use as mirror plane")
-                          : QObject::tr("Click an edge or a face to use as %1").arg(isCircular() ? "axis" : "direction");
+                          : (isCircular() ? QObject::tr("Click an edge or a face to use as axis")
+                                                         : QObject::tr("Click an edge or a face to use as direction"));
     else if (m_targets.ids.empty())
         hint = m_targets.type == "body" ? QObject::tr("Click the bodies to copy")
                                         : QObject::tr("Tick the features to copy in the inspector");

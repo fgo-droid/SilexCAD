@@ -1,11 +1,16 @@
 #include "Workspace.h"
 
+#include <QApplication>
+#include <QClipboard>
 #include <QKeyEvent>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QFontMetrics>
 #include <QPainterPath>
 #include <QTimer>
 #include <algorithm>
+#include <cmath>
 
 #include "AnalysisTools.h"
 #include "FeatureEditor.h"
@@ -15,6 +20,8 @@
 #include "ModelController.h"
 #include "SketchEditor.h"
 #include "DirectEditor.h"
+#include "MoveGizmo.h"
+#include "model/Bindings.h"
 #include "HoleEditor.h"
 #include "TextEditor.h"
 #include "EnclosureWizard.h"
@@ -23,6 +30,7 @@
 #include "model/Pedagogy.h"
 #include "Theme.h"
 #include "Viewport.h"
+#include "kernel/KernelEngine.h"
 
 namespace silex::ui {
 
@@ -387,6 +395,16 @@ void Workspace::onSnapshot()
                 sel.push_back(r);
         }
     }
+    if (!m_selectAfterCompute.empty() && snap && !m_model->inPreview()) {
+        std::vector<SelItem> copies;
+        for (const Uuid& id : m_selectAfterCompute)
+            if (SelItem it = bodyItem(id); it.valid())
+                copies.push_back(it);
+        if (!copies.empty()) {
+            sel = std::move(copies);
+            m_selectAfterCompute.clear();
+        }
+    }
     m_hl.selected = std::move(sel);
     m_hl.hover = {};
     m_vp->setSnapshot(snap);
@@ -431,11 +449,16 @@ void Workspace::touchHighlight()
 {
     ++m_hl.version;
     m_vp->highlightChanged();
+    m_vp->refreshOverlay();  // the gizmo of the selected bodies follows the selection
 }
 
 void Workspace::setSelection(std::vector<SelItem> items)
 {
     m_hl.selected = std::move(items);
+    if (m_alignMode && quickMoveBodies().size() < 2) {
+        m_alignMode = false;
+        status({}, 1);
+    }
     touchHighlight();
     emit selectionChanged();
 }
@@ -929,6 +952,9 @@ std::vector<MenuAction> Workspace::contextActions()
             {tr("Hide (V)"), icon(IconId::EyeOff), [this] { toggleVisibility(); }},
             {tr("Isolate"), icon(IconId::Eye), [this] { isolateSelection(); }},
             {tr("Delete body (Del)"), icon(IconId::Cancel), [this] { deleteSelection(); }},
+            {tr("Fit selection (W)"), icon(IconId::Fit), [this] { fitView(); }},
+            {tr("Duplicate (D)"), icon(IconId::Body), [this] { duplicateSelection(); }},
+            {tr("Copy (Ctrl+C)"), icon(IconId::Body), [this] { copySelection(); }},
         };
         if (m_isolated)
             a.push_back({tr("Unisolate"), icon(IconId::Eye), [this] { unisolate(); }});
@@ -952,6 +978,7 @@ std::vector<MenuAction> Workspace::contextActions()
             {tr("Lay flat on bed"), icon(IconId::LayFlat), [this] { startLayFlat(); }},
             {tr("Delete face (Del)"), icon(IconId::DeleteFace), [this] { deleteSelection(); }},
             {tr("Sketch on face"), icon(IconId::Sketch), [this] { startSketch(); }},
+            {tr("Fit selection (W)"), icon(IconId::Fit), [this] { fitView(); }},
             {tr("Shell"), icon(IconId::Shell), [this] { startFeature(FeatureType::Shell); }},
             {tr("Measure"), icon(IconId::Measure), [this] { startMeasure(); }},
             {tr("Clear selection"), icon(IconId::Cancel), [this] { clearSelection(); }},
@@ -971,11 +998,12 @@ std::vector<MenuAction> Workspace::contextActions()
             {tr("Check interference"), icon(IconId::Interference), [this] { startInterference(); }},
             {tr("Measure"), icon(IconId::Measure), [this] { startMeasure(); }},
             {tr("Clear selection"), icon(IconId::Cancel), [this] { clearSelection(); }},
+            {tr("Align (L)"), icon(IconId::Align), [this] { startAlignBoxes(); }, quickMoveBodies().size() >= 2},
             {tr("Undo"), icon(IconId::Undo), [this] { undo(); }, m_model->history().canUndo()},
-            {tr("Fit all"), icon(IconId::Fit), [this] { m_vp->fitAll(); }},
+            {tr("Fit selection (W)"), icon(IconId::Fit), [this] { fitView(); }},
         };
     }
-    return {
+    std::vector<MenuAction> general{
         {tr("Sketch"), icon(IconId::Sketch), [this] { startSketch(); }},
         {tr("Extrude"), icon(IconId::Extrude), [this] { startFeature(FeatureType::Extrude); }},
         {tr("Press / Pull"), icon(IconId::PressPull), [this] { startPressPull(); }},
@@ -1011,12 +1039,25 @@ std::vector<MenuAction> Workspace::contextActions()
              }
          }, m_isolated || !m_hl.hiddenBodies.empty()},
     };
+    if (clipboardHasBodies())  // shown first: the 12 sectors only hold the first 11 + "More..."
+        general.insert(general.begin(), {tr("Paste (Ctrl+V)"), icon(IconId::Body), [this] { pasteBodies(); }});
+    return general;
 }
 
 // ------------------------------------------------------------------ viewport events
 
 void Workspace::viewportMousePress(QMouseEvent* e)
 {
+    if (m_alignMode && e->button() == Qt::LeftButton) {
+        if (const int h = alignHit(e->position()); h >= 0) {
+            applyAlign(h);
+            return;
+        }
+        m_alignMode = false;  // a click elsewhere leaves the align mode (and selects as usual)
+        status({}, 1);
+    }
+    if (quickMovePress(e))
+        return;
     if (e->button() == Qt::RightButton) {
         m_rightPressPos = e->position().toPoint();
         emit markingMenuRequested(m_rightPressPos);
@@ -1056,19 +1097,44 @@ void Workspace::viewportMousePress(QMouseEvent* e)
             setSelection({});
         return;
     }
+    const SelItem pick = selectionLevel(hit);
     std::vector<SelItem> sel = additive ? m_hl.selected : std::vector<SelItem>{};
-    if (hit.valid()) {
-        auto it = std::find_if(sel.begin(), sel.end(), [&](const SelItem& s) { return s.sameAs(hit); });
+    if (pick.valid()) {
+        if (pick.kind != SelKind::Body)  // going down to a face / edge: the whole body is no longer selected
+            std::erase_if(sel, [&](const SelItem& s) { return s.kind == SelKind::Body && s.owner == pick.owner; });
+        auto it = std::find_if(sel.begin(), sel.end(), [&](const SelItem& s) { return s.sameAs(pick); });
         if (it != sel.end())
             sel.erase(it);
         else
-            sel.push_back(hit);
+            sel.push_back(pick);
     }
     setSelection(std::move(sel));
+    if (pick.kind == SelKind::Body && hit.kind != SelKind::Body)
+        status(tr("Body selected: arrows / gizmo to move it · click it again to pick a face or an edge"), 4000);
+}
+
+/// Body-first selection: a face / edge click selects its whole body, unless that body is already
+/// selected (as a body, or through one of its faces / edges): then the click picks the face / edge.
+SelItem Workspace::selectionLevel(const SelItem& hit) const
+{
+    if (!m_bodyFirst || m_session || m_pickingPlane || m_layFlatPick ||
+        (hit.kind != SelKind::Face && hit.kind != SelKind::Edge))
+        return hit;
+    const bool bodyInSelection = std::any_of(m_hl.selected.begin(), m_hl.selected.end(), [&](const SelItem& s) {
+        return (s.kind == SelKind::Body || s.kind == SelKind::Face || s.kind == SelKind::Edge) && s.owner == hit.owner;
+    });
+    if (bodyInSelection)
+        return hit;
+    const SelItem body = bodyItem(hit.owner);
+    return body.valid() ? body : hit;
 }
 
 void Workspace::viewportMouseMove(QMouseEvent* e)
 {
+    if (m_qm.drag >= 0) {
+        quickMoveDrag(e);
+        return;
+    }
     if (m_session && !m_pickingPlane && m_session->mouseMove(e))
         return;
     if (m_boxing) {
@@ -1078,11 +1144,42 @@ void Workspace::viewportMouseMove(QMouseEvent* e)
     }
     if (e->buttons() != Qt::NoButton)
         return;
-    setHover(m_vp->pickAt(e->position(), currentFilter()));
+    if (m_alignMode) {
+        const int a = alignHit(e->position());
+        if (a != m_alignHover) {
+            m_alignHover = a;
+            m_vp->refreshOverlay();
+        }
+        if (a >= 0) {
+            setHover({});
+            return;
+        }
+    }
+    Vec3 c;
+    double len;
+    const int h = quickGizmo(&c, &len) ? gizmo::hit(m_vp, c, len, e->position()) : -1;
+    if (h != m_qm.hover) {
+        m_qm.hover = h;
+        if (h >= 0)
+            m_vp->setCursor(Qt::OpenHandCursor);
+        else
+            m_vp->unsetCursor();
+        m_vp->refreshOverlay();
+    }
+    if (h >= 0) {
+        setHover({});
+        return;
+    }
+    setHover(selectionLevel(m_vp->pickAt(e->position(), currentFilter())));
 }
 
 void Workspace::viewportMouseRelease(QMouseEvent* e)
 {
+    if (m_qm.drag >= 0) {
+        if (e->button() == Qt::LeftButton)
+            quickMoveRelease();
+        return;
+    }
     if (m_session && !m_pickingPlane)
         m_session->mouseRelease(e);
     if (m_boxing && e->button() == Qt::LeftButton) {
@@ -1182,7 +1279,25 @@ void Workspace::viewportMouseDoubleClick(QMouseEvent* e)
 
 bool Workspace::viewportKeyPress(QKeyEvent* e)
 {
+    if (!m_session && !m_pickingPlane && e->modifiers() == Qt::ControlModifier) {
+        if (e->key() == Qt::Key_C)
+            return copySelection();
+        if (e->key() == Qt::Key_V)
+            return pasteBodies();
+    }
+    if (m_qm.drag >= 0 && e->key() == Qt::Key_Escape) {
+        quickMoveCancel();
+        return true;
+    }
+    if (m_alignMode && e->key() == Qt::Key_Escape) {
+        m_alignMode = false;
+        status({}, 1);
+        m_vp->refreshOverlay();
+        return true;
+    }
     if (m_session && !m_pickingPlane && m_session->keyPress(e))
+        return true;
+    if (nudgeSelection(e))
         return true;
     if (e->modifiers() & (Qt::ControlModifier | Qt::AltModifier))
         return false;
@@ -1230,8 +1345,12 @@ bool Workspace::viewportKeyPress(QKeyEvent* e)
                 startMeasure();
             return true;
         case Qt::Key_L:
-            if (!(e->modifiers() & Qt::ShiftModifier))
-                return false;
+            if (!(e->modifiers() & Qt::ShiftModifier)) {
+                if (m_session || m_pickingPlane)
+                    return false;
+                startAlignBoxes();  // v0.8: align the selected bodies (min / center / max)
+                return true;
+            }
             startFeature(FeatureType::Loft);
             return true;
         case Qt::Key_M: startFeature(FeatureType::Mirror); return true;
@@ -1244,6 +1363,11 @@ bool Workspace::viewportKeyPress(QKeyEvent* e)
             startFeature(FeatureType::Cylinder);
             return true;
         case Qt::Key_Q: startPressPull(); return true;
+        case Qt::Key_D:
+            if (m_session || m_pickingPlane || (e->modifiers() & Qt::ShiftModifier))
+                return false;
+            duplicateSelection();
+            return true;
         case Qt::Key_Delete:
         case Qt::Key_Backspace:
             if (m_session || m_pickingPlane)
@@ -1260,7 +1384,7 @@ bool Workspace::viewportKeyPress(QKeyEvent* e)
                 startFeature(FeatureType::Sweep);
                 return true;
             }
-            m_vp->fitAll();
+            fitView();  // v0.8: frames the selection, everything when nothing is selected
             return true;
         case Qt::Key_Home: m_vp->fitAll(); return true;
         case Qt::Key_0: m_vp->setStandardView(0); return true;
@@ -1269,6 +1393,598 @@ bool Workspace::viewportKeyPress(QKeyEvent* e)
         case Qt::Key_7: m_vp->setStandardView(7); return true;
         default: return false;
     }
+}
+
+// ------------------------------------------------------------------ direct manipulation (gizmo, arrows)
+
+namespace {
+const char* kMoveFields[6] = {"dx", "dy", "dz", "rx", "ry", "rz"};
+const char kAxisLetter[3] = {'X', 'Y', 'Z'};
+}
+
+std::vector<Uuid> Workspace::quickMoveBodies() const
+{
+    if (m_session || m_pickingPlane || m_layFlatPick || m_hl.selected.empty())
+        return {};
+    std::vector<Uuid> ids;
+    for (const SelItem& s : m_hl.selected) {
+        if (s.kind != SelKind::Body)
+            return {};  // faces / edges / profiles: the selection feeds a feature, no gizmo
+        if (std::find(ids.begin(), ids.end(), s.owner) == ids.end())
+            ids.push_back(s.owner);
+    }
+    return ids;
+}
+
+bool Workspace::quickGizmo(Vec3* c, double* len) const
+{
+    if (m_alignMode && m_qm.drag < 0)
+        return false;
+    if (m_qm.drag >= 0) {
+        *c = m_qm.center0;
+        if (m_qm.drag < 3)
+            *c = *c + gizmo::kAxes[m_qm.drag] * m_qm.value;
+    }
+    else {
+        const std::vector<Uuid> bodies = quickMoveBodies();
+        auto snap = m_model->snapshot();
+        if (bodies.empty() || !snap)
+            return false;
+        const BBox box = gizmo::bodiesBox(*snap, bodies);
+        if (!box.valid())
+            return false;
+        *c = box.center();
+    }
+    *len = gizmo::worldLength(m_vp);
+    return true;
+}
+
+/// The Move step just before the timeline marker, when a new gesture on `bodies` can extend it:
+/// a plain (no align / copy) transform of exactly these bodies, no field bound to a parameter, and
+/// for a rotation no turn around another axis (Euler angles do not add up across axes).
+FeaturePtr Workspace::mergeableMove(const std::vector<Uuid>& bodies, int field) const
+{
+    const DocState& d = m_model->doc();
+    if (d.marker <= 0 || d.marker > int(d.features.size()))
+        return nullptr;
+    FeaturePtr f = d.features[size_t(d.marker - 1)];
+    if (f->type != FeatureType::TransformBody || f->suppressed)
+        return nullptr;
+    const TransformBodyParams p = f->as<TransformBodyParams>();
+    if (p.copy || !(p.mate.is_null() || p.mate.empty()))
+        return nullptr;
+    std::vector<Uuid> a = p.bodies, b = bodies;
+    std::sort(a.begin(), a.end());
+    std::sort(b.begin(), b.end());
+    if (a != b)
+        return nullptr;
+    for (const char* k : kMoveFields)
+        if (!fieldExpression(f->params, std::string("/") + k).empty())
+            return nullptr;
+    if (field >= 3) {
+        const double r[3] = {p.rx, p.ry, p.rz};
+        for (int k = 0; k < 3; ++k)
+            if (k != field - 3 && std::abs(r[k]) > 1e-9)
+                return nullptr;
+    }
+    return f;
+}
+
+FeaturePtr Workspace::quickMoveNode(const FeaturePtr& base, const Uuid& id, const std::vector<Uuid>& bodies,
+                                    int field, double amount) const
+{
+    if (base) {
+        auto n = std::make_shared<FeatureNode>(*base);
+        n->params[kMoveFields[field]] = n->params.value(kMoveFields[field], 0.0) + amount;
+        return n;
+    }
+    TransformBodyParams tp;
+    tp.bodies = bodies;
+    double* f[6] = {&tp.dx, &tp.dy, &tp.dz, &tp.rx, &tp.ry, &tp.rz};
+    *f[field] = amount;
+    return makeFeature(FeatureType::TransformBody, m_model->doc().nextName("Move"), Json(tp), id);
+}
+
+bool Workspace::quickMovePress(QMouseEvent* e)
+{
+    if (e->button() != Qt::LeftButton)
+        return false;
+    Vec3 c;
+    double len;
+    if (!quickGizmo(&c, &len))
+        return false;
+    const int h = gizmo::hit(m_vp, c, len, e->position());
+    if (h < 0)
+        return false;
+    m_qm.drag = h;
+    m_qm.bodies = quickMoveBodies();
+    m_qm.center0 = c;
+    m_qm.px0 = m_qm.px = e->position();
+    m_qm.value = 0;
+    m_qm.t0 = h < 3 ? gizmo::axisParam(m_vp, e->position(), c, h) : 0;
+    m_qm.base = mergeableMove(m_qm.bodies, h);
+    m_qm.id = newUuid();
+    m_vp->setCursor(Qt::ClosedHandCursor);
+    setHover({});
+    return true;
+}
+
+void Workspace::quickMoveDrag(QMouseEvent* e)
+{
+    const int h = m_qm.drag;
+    const bool snap = m_gridSnap || (e->modifiers() & Qt::ControlModifier);
+    double v;
+    if (h < 3) {
+        v = gizmo::axisParam(m_vp, e->position(), m_qm.center0, h) - m_qm.t0;
+        if (snap)
+            v = std::round(v / m_gridStep) * m_gridStep;
+    }
+    else {
+        v = std::remainder(gizmo::dragAngle(m_vp, m_qm.center0, h - 3, m_qm.px0, e->position()), 360.0);
+        if (snap)
+            v = std::round(v / 15) * 15;
+    }
+    m_qm.px = e->position();
+    if (std::abs(v - m_qm.value) < 1e-9) {
+        m_vp->refreshOverlay();
+        return;
+    }
+    m_qm.value = v;
+    // Live result (not a ghost): the bodies themselves follow the cursor.
+    DocState d = m_model->doc();
+    FeaturePtr node = quickMoveNode(m_qm.base, m_qm.id, m_qm.bodies, h, v);
+    d = m_qm.base ? UpdateFeatureCommand(node).apply(d) : AddFeatureCommand(node).apply(d);
+    m_model->preview(d, Uuid{});
+    m_vp->refreshOverlay();
+}
+
+void Workspace::quickMoveRelease()
+{
+    const int h = m_qm.drag;
+    const double v = m_qm.value;
+    m_qm.drag = -1;
+    m_qm.hover = -1;
+    m_vp->unsetCursor();
+    if (std::abs(v) < 1e-9) {
+        m_model->endPreview();
+        m_vp->refreshOverlay();
+        return;
+    }
+    FeaturePtr node = quickMoveNode(m_qm.base, m_qm.id, m_qm.bodies, h, v);
+    if (m_qm.base)
+        m_model->execute(UpdateFeatureCommand(node));
+    else
+        m_model->execute(AddFeatureCommand(node));
+    const QString name = QString::fromStdString(node->name);
+    if (h < 3)
+        status(tr("%1: %2 %3 mm").arg(name).arg(QChar(kAxisLetter[h])).arg(v, 0, 'f', 2));
+    else
+        status(tr("%1: rotation %2 %3°").arg(name).arg(QChar(kAxisLetter[h - 3])).arg(v, 0, 'f', 1));
+    m_vp->refreshOverlay();
+}
+
+void Workspace::quickMoveCancel()
+{
+    m_qm.drag = -1;
+    m_qm.hover = -1;
+    m_vp->unsetCursor();
+    m_model->endPreview();
+    m_vp->refreshOverlay();
+}
+
+void Workspace::paintQuickMove(QPainter& p)
+{
+    Vec3 c;
+    double len;
+    if (!quickGizmo(&c, &len))
+        return;
+    gizmo::paint(p, m_vp, c, len, m_qm.drag >= 0 ? m_qm.drag : m_qm.hover);
+    if (m_qm.drag < 0)
+        return;
+    const int h = m_qm.drag;
+    const QString sign = m_qm.value >= 0 ? "+" : "";
+    const QString t = h < 3 ? QString("%1 %2%3 mm").arg(QChar(kAxisLetter[h])).arg(sign).arg(m_qm.value, 0, 'f', 2)
+                            : QString("%1 %2%3°").arg(QChar(kAxisLetter[h - 3])).arg(sign).arg(m_qm.value, 0, 'f', 1);
+    QFont f = p.font();
+    f.setPixelSize(12);
+    f.setBold(true);
+    p.setFont(f);
+    const QRectF r(m_qm.px + QPointF(16, 10), QSizeF(QFontMetrics(f).horizontalAdvance(t) + 14, 22));
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(20, 24, 30, 210));
+    p.drawRoundedRect(r, 5, 5);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QColor(255, 208, 64));
+    p.drawText(r, Qt::AlignCenter, t);
+}
+
+/// Arrow keys move the selected bodies by one grid step (Shift: x10) along the horizontal world axis
+/// closest to the screen direction; Ctrl+Up / Down and Page Up / Down move them along Z.
+bool Workspace::nudgeSelection(QKeyEvent* e)
+{
+    const int key = e->key();
+    if (key != Qt::Key_Left && key != Qt::Key_Right && key != Qt::Key_Up && key != Qt::Key_Down &&
+        key != Qt::Key_PageUp && key != Qt::Key_PageDown)
+        return false;
+    const std::vector<Uuid> bodies = quickMoveBodies();
+    if (bodies.empty() || m_qm.drag >= 0)
+        return false;
+    const bool ctrl = e->modifiers() & Qt::ControlModifier;
+    const double step = m_gridStep * ((e->modifiers() & Qt::ShiftModifier) ? 10.0 : 1.0);
+
+    // world horizontal axis (+X, -X, +Y, -Y) closest to a camera direction
+    const auto horizontal = [](QVector3D v, int* axis, double* sign) {
+        if (std::abs(v.x()) < 1e-4f && std::abs(v.y()) < 1e-4f)
+            return false;
+        *axis = std::abs(v.x()) >= std::abs(v.y()) ? 0 : 1;
+        *sign = (*axis == 0 ? v.x() : v.y()) >= 0 ? 1.0 : -1.0;
+        return true;
+    };
+    const Camera& cam = m_vp->camera();
+    int axis = 2;
+    double sign = 1;
+    if (key == Qt::Key_PageUp || key == Qt::Key_PageDown || (ctrl && (key == Qt::Key_Up || key == Qt::Key_Down)))
+        sign = (key == Qt::Key_PageUp || key == Qt::Key_Up) ? 1.0 : -1.0;
+    else if (key == Qt::Key_Left || key == Qt::Key_Right) {
+        if (!horizontal(cam.right(), &axis, &sign))
+            return false;
+        if (key == Qt::Key_Left)
+            sign = -sign;
+    }
+    else {
+        // "up" on screen = away from the viewer on the ground: the view direction, or the screen
+        // up vector when looking straight down / up
+        QVector3D fwd = cam.forward();
+        if (std::abs(fwd.x()) < 1e-3f && std::abs(fwd.y()) < 1e-3f)
+            fwd = cam.up();
+        if (!horizontal(fwd, &axis, &sign))
+            return false;
+        if (key == Qt::Key_Down)
+            sign = -sign;
+    }
+    FeaturePtr base = mergeableMove(bodies, axis);
+    FeaturePtr node = quickMoveNode(base, newUuid(), bodies, axis, sign * step);
+    if (base)
+        m_model->execute(UpdateFeatureCommand(node));
+    else
+        m_model->execute(AddFeatureCommand(node));
+    status(tr("%1: %2 %3 mm (arrows: grid step %4 mm, Shift x10, Ctrl+Up/Down: Z)")
+               .arg(QString::fromStdString(node->name))
+               .arg(QChar(kAxisLetter[axis]))
+               .arg(sign * step, 0, 'f', 2)
+               .arg(m_gridStep));
+    return true;
+}
+
+// ------------------------------------------------------------------ fit selection (W) & align (L)
+
+namespace {
+double comp(const Vec3& v, int axis) { return axis == 0 ? v.x : axis == 1 ? v.y : v.z; }
+}
+
+BBox Workspace::selectionBox() const
+{
+    BBox box;
+    auto snap = m_model->snapshot();
+    if (!snap)
+        return box;
+    const auto bodyMesh = [&](const Uuid& id) -> const RenderMesh* {
+        for (const auto& b : snap->bodies)
+            if (b.id == id)
+                return &b.mesh;
+        return nullptr;
+    };
+    for (const SelItem& s : m_hl.selected) {
+        if (s.kind == SelKind::Body) {
+            if (const RenderMesh* m = bodyMesh(s.owner))
+                box.add(m->bbox);
+        }
+        else if (s.kind == SelKind::Face) {
+            const RenderMesh* m = bodyMesh(s.owner);
+            if (!m)
+                continue;
+            for (size_t t = 0; t < m->triFace.size(); ++t)
+                if (int(m->triFace[t]) == s.index)
+                    for (int k = 0; k < 3; ++k) {
+                        const size_t v = m->indices[t * 3 + size_t(k)] * 3;
+                        if (v + 2 < m->positions.size())
+                            box.add(Vec3{m->positions[v], m->positions[v + 1], m->positions[v + 2]});
+                    }
+        }
+        else if (s.kind == SelKind::Edge) {
+            const RenderMesh* m = bodyMesh(s.owner);
+            if (!m || s.index < 0 || s.index >= int(m->edges.size()))
+                continue;
+            const MeshEdge& e = m->edges[size_t(s.index)];
+            for (uint32_t k = e.first; k < e.first + e.count; ++k)
+                if (size_t(k) * 3 + 2 < m->edgePoints.size())
+                    box.add(Vec3{m->edgePoints[k * 3], m->edgePoints[k * 3 + 1], m->edgePoints[k * 3 + 2]});
+        }
+        else if (s.kind == SelKind::Profile && s.object >= 0 && s.object < int(snap->profiles.size()))
+            box.add(snap->profiles[size_t(s.object)].mesh.bbox);
+    }
+    return box;
+}
+
+void Workspace::fitView()
+{
+    const BBox box = selectionBox();
+    if (box.valid())
+        m_vp->fitBox(box);
+    else
+        m_vp->fitAll();
+}
+
+namespace {
+constexpr const char* kClipboardMime = "application/x-silex-bodies";
+}
+
+bool Workspace::clipboardHasBodies()
+{
+    const QMimeData* md = QApplication::clipboard()->mimeData();
+    return md && md->hasFormat(kClipboardMime);
+}
+
+bool Workspace::copySelection()
+{
+    const std::vector<Uuid> bodies = selectedBodies();
+    if (bodies.empty())
+        return false;
+    std::vector<KernelEngine::BodyBrep> geo;
+    try {
+        geo = KernelEngine::bodiesAsBrep(m_model->doc(), bodies);
+    }
+    catch (const std::exception& ex) {
+        status(tr("Copy failed: %1").arg(QString::fromUtf8(ex.what())));
+        return true;
+    }
+    if (geo.empty())
+        return false;
+    Json j{{"silex_clipboard", 1}, {"bodies", Json::array()}};
+    for (const auto& g : geo)
+        j["bodies"].push_back(Json{{"name", g.name}, {"brep", g.brep}});
+    auto* md = new QMimeData;
+    md->setData(kClipboardMime, QByteArray::fromStdString(j.dump()));
+    QStringList names;
+    for (const auto& g : geo)
+        names << QString::fromStdString(g.name);
+    md->setText(tr("Silex: %n body(ies) (%1)", nullptr, int(geo.size())).arg(names.join(", ")));
+    QApplication::clipboard()->setMimeData(md);
+    status(tr("%n body(ies) copied: Ctrl+V pastes them here or in another document", nullptr, int(geo.size())));
+    return true;
+}
+
+bool Workspace::pasteBodies()
+{
+    const QMimeData* md = QApplication::clipboard()->mimeData();
+    if (!md || !md->hasFormat(kClipboardMime))
+        return false;
+    Json j;
+    try {
+        j = Json::parse(md->data(kClipboardMime).toStdString());
+    }
+    catch (const std::exception&) {
+        status(tr("The clipboard content is not readable"));
+        return true;
+    }
+    const Json bodies = j.value("bodies", Json::array());
+    if (!bodies.is_array() || bodies.empty())
+        return true;
+    std::vector<Uuid> created;
+    m_model->beginCommandGroup(tr("Paste"));
+    for (const Json& b : bodies) {
+        ImportParams p;
+        p.sourcePath = "clipboard";
+        p.brep = b.value("brep", std::string{});
+        if (p.brep.empty())
+            continue;
+        const std::string base = b.value("name", std::string("Body"));
+        FeaturePtr f = makeFeature(FeatureType::ImportStep, m_model->doc().nextName(base + " (paste)"), Json(p));
+        m_model->execute(AddFeatureCommand(f));
+        created.push_back(f->id);  // an Import step creates one body with the step id
+    }
+    m_model->endCommandGroup();
+    m_selectAfterCompute = created;
+    status(tr("%n body(ies) pasted at the same place and selected: move them with the arrows or the gizmo",
+              nullptr, int(created.size())),
+           6000);
+    return true;
+}
+
+void Workspace::duplicateSelection()
+{
+    const std::vector<Uuid> bodies = quickMoveBodies();
+    if (bodies.empty()) {
+        status(tr("Duplicate: select whole bodies first (double-click a body, or box select)"), 5000);
+        return;
+    }
+    TransformBodyParams tp;
+    tp.bodies = bodies;
+    tp.copy = true;
+    FeaturePtr f = makeFeature(FeatureType::TransformBody, m_model->doc().nextName("Copy"), Json(tp));
+    m_model->execute(AddFeatureCommand(f));
+    // OpTransformBody names the copies "<step id>#1", "#2"... in the order of the bodies
+    m_selectAfterCompute.clear();
+    for (size_t k = 0; k < bodies.size(); ++k)
+        m_selectAfterCompute.push_back(f->id + "#" + std::to_string(k + 1));
+    status(tr("%n copy(ies) made in place and selected: drag the arrows or use the arrow keys to place them",
+              nullptr, int(bodies.size())),
+           6000);
+}
+
+void Workspace::startAlignBoxes()
+{
+    if (quickMoveBodies().size() < 2) {
+        status(tr("Align: select at least two whole bodies (double-click a body, Ctrl+double-click to add, or box select)"),
+               6000);
+        return;
+    }
+    m_alignMode = true;
+    m_alignHover = -1;
+    status(tr("Align: click a point — min / center / max on X, Y or Z (Esc to leave)"), 0);
+    m_vp->refreshOverlay();
+}
+
+/// Union box of the selected bodies and the 9 align points: for each axis, min / center / max on a
+/// line parallel to the axis, set off from the box so that it stays visible.
+bool Workspace::alignDots(Vec3 pts[9], BBox* boxOut) const
+{
+    if (!m_alignMode)
+        return false;
+    const std::vector<Uuid> bodies = quickMoveBodies();
+    auto snap = m_model->snapshot();
+    if (bodies.size() < 2 || !snap)
+        return false;
+    const BBox box = gizmo::bodiesBox(*snap, bodies);
+    if (!box.valid())
+        return false;
+    const double off = gizmo::worldLength(m_vp) * 0.4;
+    const Vec3 c = box.center();
+    const double xs[3] = {box.min.x, c.x, box.max.x}, ys[3] = {box.min.y, c.y, box.max.y},
+                 zs[3] = {box.min.z, c.z, box.max.z};
+    for (int k = 0; k < 3; ++k) {
+        pts[k] = {xs[k], box.min.y - off, box.min.z};
+        pts[3 + k] = {box.min.x - off, ys[k], box.min.z};
+        pts[6 + k] = {box.min.x - off, box.min.y - off, zs[k]};
+    }
+    if (boxOut)
+        *boxOut = box;
+    return true;
+}
+
+int Workspace::alignHit(QPointF px) const
+{
+    Vec3 pts[9];
+    if (!alignDots(pts, nullptr))
+        return -1;
+    int best = -1;
+    double bestD = 9;
+    for (int i = 0; i < 9; ++i) {
+        QPointF s;
+        if (!m_vp->toScreen(pts[i], &s))
+            continue;
+        const double d = std::hypot(px.x() - s.x(), px.y() - s.y());
+        if (d < bestD) {
+            bestD = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
+void Workspace::applyAlign(int dot)
+{
+    Vec3 pts[9];
+    BBox box;
+    if (!alignDots(pts, &box))
+        return;
+    const int axis = dot / 3, k = dot % 3;
+    const double target = k == 0 ? comp(box.min, axis) : k == 1 ? comp(box.center(), axis) : comp(box.max, axis);
+    auto snap = m_model->snapshot();
+    const std::vector<Uuid> bodies = quickMoveBodies();
+    int moved = 0;
+    m_model->beginCommandGroup(tr("Align"));
+    for (const Uuid& id : bodies) {
+        const BBox b = gizmo::bodiesBox(*snap, {id});
+        if (!b.valid())
+            continue;
+        const double cur = k == 0 ? comp(b.min, axis) : k == 1 ? comp(b.center(), axis) : comp(b.max, axis);
+        const double delta = target - cur;
+        if (std::abs(delta) < 1e-6)
+            continue;
+        FeaturePtr base = mergeableMove({id}, axis);
+        FeaturePtr node = quickMoveNode(base, newUuid(), {id}, axis, delta);
+        if (base)
+            m_model->execute(UpdateFeatureCommand(node));
+        else
+            m_model->execute(AddFeatureCommand(node));
+        ++moved;
+    }
+    m_model->endCommandGroup();
+    static const char* where[3] = {QT_TR_NOOP("min"), QT_TR_NOOP("center"), QT_TR_NOOP("max")};
+    status(moved ? tr("Aligned on %1 %2: %n body(ies) moved (one undo step)", nullptr, moved)
+                       .arg(QChar(kAxisLetter[axis]))
+                       .arg(tr(where[k]))
+                 : tr("Already aligned"),
+           5000);
+    m_vp->refreshOverlay();
+}
+
+void Workspace::paintSelectionSize(QPainter& p)
+{
+    if (m_session || m_pickingPlane || m_hl.selected.empty())
+        return;
+    const BBox box = selectionBox();
+    if (!box.valid())
+        return;
+    // label centered under the projected box
+    double minX = 1e9, maxX = -1e9, maxY = -1e9;
+    for (int k = 0; k < 8; ++k) {
+        const Vec3 c{(k & 1) ? box.max.x : box.min.x, (k & 2) ? box.max.y : box.min.y, (k & 4) ? box.max.z : box.min.z};
+        QPointF s;
+        if (!m_vp->toScreen(c, &s))
+            return;
+        minX = std::min(minX, s.x());
+        maxX = std::max(maxX, s.x());
+        maxY = std::max(maxY, s.y());
+    }
+    const auto mm = [](double v) {
+        QString t = QString::number(v, 'f', 2);
+        while (t.contains('.') && (t.endsWith('0') || t.endsWith('.')))
+            t.chop(1);
+        return t;
+    };
+    const Vec3 d = box.max - box.min;
+    const QString t = QString::fromUtf8("%1 × %2 × %3 mm").arg(mm(d.x), mm(d.y), mm(d.z));
+    QFont f = p.font();
+    f.setPixelSize(11);
+    f.setBold(false);
+    p.save();
+    p.setFont(f);
+    const double w = QFontMetrics(f).horizontalAdvance(t) + 12;
+    QRectF r((minX + maxX) / 2 - w / 2, maxY + 12, w, 18);
+    r.moveTop(std::min(r.top(), double(m_vp->height()) - 48));  // above the status line
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(20, 24, 30, 190));
+    p.drawRoundedRect(r, 4, 4);
+    p.setPen(QColor(220, 226, 232));
+    p.drawText(r, Qt::AlignCenter, t);
+    p.restore();
+}
+
+void Workspace::paintAlign(QPainter& p)
+{
+    Vec3 pts[9];
+    if (!alignDots(pts, nullptr))
+        return;
+    static const QColor axisColors[3] = {QColor(0xe0, 0x60, 0x60), QColor(0x70, 0xc8, 0x70), QColor(0x4a, 0xa3, 0xff)};
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    for (int a = 0; a < 3; ++a) {
+        QPointF s0, s2;
+        if (m_vp->toScreen(pts[a * 3], &s0) && m_vp->toScreen(pts[a * 3 + 2], &s2)) {
+            p.setPen(QPen(axisColors[a], 1.4, Qt::DashLine));
+            p.drawLine(s0, s2);
+        }
+        for (int k = 0; k < 3; ++k) {
+            QPointF s;
+            if (!m_vp->toScreen(pts[a * 3 + k], &s))
+                continue;
+            const bool hot = m_alignHover == a * 3 + k;
+            p.setPen(QPen(hot ? QColor(0xff, 0xd0, 0x40) : axisColors[a], 2));
+            p.setBrush(hot ? QColor(0xff, 0xd0, 0x40) : QColor(255, 255, 255, 230));
+            const double r = hot ? 7 : 5;
+            p.drawEllipse(s, r, r);
+        }
+    }
+    QFont f = p.font();
+    f.setPixelSize(14);
+    f.setBold(true);
+    p.setFont(f);
+    p.setPen(QColor(255, 255, 255, 230));
+    p.drawText(QRectF(0, 12, m_vp->width(), 28), Qt::AlignHCenter | Qt::AlignVCenter,
+               tr("Align: click a point (min / center / max) — Esc to leave"));
+    p.restore();
 }
 
 // ------------------------------------------------------------------ overlay
@@ -1442,6 +2158,9 @@ void Workspace::paintOverlay(QPainter& p)
     paintSketches(p);
     if (m_session)
         m_session->paintOverlay(p);
+    paintSelectionSize(p);
+    paintQuickMove(p);
+    paintAlign(p);
     if (m_boxing)
         paintSelectionBox(p, m_boxFrom, m_boxTo);
 

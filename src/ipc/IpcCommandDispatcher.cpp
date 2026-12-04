@@ -288,6 +288,12 @@ const std::map<std::string, IpcCommandDispatcher::Handler>& IpcCommandDispatcher
         {"shell", &IpcCommandDispatcher::shell},
         {"create_box", &IpcCommandDispatcher::createBox},
         {"create_cylinder", &IpcCommandDispatcher::createCylinder},
+        {"create_sphere", &IpcCommandDispatcher::createSphere},
+        {"create_cone", &IpcCommandDispatcher::createCone},
+        {"create_torus", &IpcCommandDispatcher::createTorus},
+        {"create_prism", &IpcCommandDispatcher::createPrism},
+        {"create_wedge", &IpcCommandDispatcher::createWedge},
+        {"align_bounding_boxes", &IpcCommandDispatcher::alignBoundingBoxes},
         {"press_pull", &IpcCommandDispatcher::pressPull},
         {"remove_body", &IpcCommandDispatcher::removeBody},
         {"defeature_faces", &IpcCommandDispatcher::defeatureFaces},
@@ -1080,6 +1086,11 @@ Json IpcCommandDispatcher::shell(const Json& p)
 
 Json IpcCommandDispatcher::createBox(const Json& p) { return createPrimitive(p, FeatureType::Box); }
 Json IpcCommandDispatcher::createCylinder(const Json& p) { return createPrimitive(p, FeatureType::Cylinder); }
+Json IpcCommandDispatcher::createSphere(const Json& p) { return createPrimitive(p, FeatureType::Sphere); }
+Json IpcCommandDispatcher::createCone(const Json& p) { return createPrimitive(p, FeatureType::Cone); }
+Json IpcCommandDispatcher::createTorus(const Json& p) { return createPrimitive(p, FeatureType::Torus); }
+Json IpcCommandDispatcher::createPrism(const Json& p) { return createPrimitive(p, FeatureType::Prism); }
+Json IpcCommandDispatcher::createWedge(const Json& p) { return createPrimitive(p, FeatureType::Wedge); }
 
 Json IpcCommandDispatcher::createPrimitive(const Json& p, const char* type)
 {
@@ -1105,20 +1116,45 @@ Json IpcCommandDispatcher::createPrimitive(const Json& p, const char* type)
     const Vec2 c = reqVec2(p, "center", Vec2{0, 0});
     pp.centerX = c.x;
     pp.centerY = c.y;
-    pp.height = reqNum(p, "height_mm");
-    if (std::abs(pp.height) < 1e-9)
-        throw IpcError("height_mm must not be zero", -32602);
-    const bool cylinder = std::string(type) == FeatureType::Cylinder;
-    if (cylinder) {
-        pp.diameter = reqNum(p, "diameter_mm");
-        if (pp.diameter <= 0)
-            throw IpcError("diameter_mm must be positive", -32602);
+    const std::string t = type;
+    const auto positive = [&](const char* key) {
+        const double v = reqNum(p, key);
+        if (v <= 0)
+            throw IpcError(std::string(key) + " must be positive", -32602);
+        return v;
+    };
+    if (t == FeatureType::Sphere)  // the sphere rests on the plane: its height is its diameter
+        pp.height = positive("diameter_mm") * (p.value("below", false) ? -1.0 : 1.0);
+    else if (t == FeatureType::Torus) {  // lying on the plane: height = tube diameter
+        pp.diameter = positive("outer_diameter_mm");
+        pp.height = positive("tube_diameter_mm") * (p.value("below", false) ? -1.0 : 1.0);
+        if (pp.diameter <= 2 * std::abs(pp.height))
+            throw IpcError("outer_diameter_mm must be more than twice tube_diameter_mm", -32602);
     }
     else {
-        pp.length = reqNum(p, "length_mm");
-        pp.width = reqNum(p, "width_mm");
-        if (pp.length <= 0 || pp.width <= 0)
-            throw IpcError("length_mm and width_mm must be positive", -32602);
+        pp.height = reqNum(p, "height_mm");
+        if (std::abs(pp.height) < 1e-9)
+            throw IpcError("height_mm must not be zero", -32602);
+        if (t == FeatureType::Cylinder)
+            pp.diameter = positive("diameter_mm");
+        else if (t == FeatureType::Cone) {
+            pp.diameter = reqNum(p, "diameter_mm");
+            pp.topDiameter = p.value("top_diameter_mm", 0.0);
+            if (pp.diameter < 0 || pp.topDiameter < 0 || pp.diameter + pp.topDiameter <= 0)
+                throw IpcError("diameter_mm / top_diameter_mm must be positive (one of them may be 0)", -32602);
+            if (std::abs(pp.diameter - pp.topDiameter) < 1e-9)
+                throw IpcError("equal diameters: use create_cylinder", -32602);
+        }
+        else if (t == FeatureType::Prism) {
+            pp.diameter = positive("diameter_mm");
+            pp.sides = p.value("sides", 6);
+            if (pp.sides < 3 || pp.sides > 64)
+                throw IpcError("sides must be between 3 and 64", -32602);
+        }
+        else {  // Box, Wedge
+            pp.length = positive("length_mm");
+            pp.width = positive("width_mm");
+        }
     }
     pp.op = parseOp(p.value("operation", std::string("new_body")));
     pp.targetBody = p.value("target_body_id", std::string{});
@@ -1258,6 +1294,75 @@ Json IpcCommandDispatcher::transformBody(const Json& p)
     FeaturePtr f = makeFeature(FeatureType::TransformBody, doc().nextName(tp.copy ? "Copy" : "Move"), Json(tp));
     const Analysis a = commit(AddFeatureCommand(f), f->id);
     return Json{{"feature_id", f->id}, {"status", statusName(a.result(f->id)->status)}, {"bodies", bodiesSummary(a)}};
+}
+
+/// v0.8: aligns bodies on the min / center / max of their common bounding box along one world axis
+/// (or of a reference body). One Move step per moved body, all in one undo step.
+Json IpcCommandDispatcher::alignBoundingBoxes(const Json& p)
+{
+    const std::vector<Uuid> ids = reqIdList(p, "body_ids");
+    if (ids.size() < 2)
+        throw IpcError("body_ids needs at least two bodies", -32602);
+    const std::string axisName = p.value("axis", std::string("x"));
+    const int axis = axisName == "x" || axisName == "X" ? 0 : axisName == "y" || axisName == "Y" ? 1
+                     : axisName == "z" || axisName == "Z" ? 2 : -1;
+    if (axis < 0)
+        throw IpcError("axis must be x, y or z", -32602);
+    const std::string where = p.value("align", std::string("min"));
+    if (where != "min" && where != "center" && where != "max")
+        throw IpcError("align must be min, center or max", -32602);
+    const std::string ref = p.value("reference_body_id", std::string{});
+
+    const Analysis before = KernelEngine::analyze(doc());
+    const auto boxOf = [&](const Uuid& id) -> const BBox* {
+        for (const auto& b : before.bodies)
+            if (b.id == id)
+                return &b.bbox;
+        return nullptr;
+    };
+    const auto coord = [&](const BBox& b) {
+        const Vec3 v = where == "min" ? b.min : where == "max" ? b.max : b.center();
+        return axis == 0 ? v.x : axis == 1 ? v.y : v.z;
+    };
+    BBox all;
+    for (const Uuid& id : ids) {
+        const BBox* b = boxOf(id);
+        if (!b)
+            throw IpcError("Unknown body id: " + id, -32602);
+        all.add(*b);
+    }
+    double target = coord(all);
+    if (!ref.empty()) {
+        const BBox* rb = boxOf(ref);
+        if (!rb)
+            throw IpcError("Unknown reference_body_id: " + ref, -32602);
+        target = coord(*rb);
+    }
+    const bool ownGroup = m_model->beginCommandGroup(QString::fromStdString("Align " + where));
+    std::vector<Uuid> created;
+    for (const Uuid& id : ids) {
+        const double delta = target - coord(*boxOf(id));
+        if (std::abs(delta) < 1e-9)
+            continue;
+        TransformBodyParams tp;
+        tp.bodies = {id};
+        (axis == 0 ? tp.dx : axis == 1 ? tp.dy : tp.dz) = delta;
+        FeaturePtr f = makeFeature(FeatureType::TransformBody, doc().nextName("Move"), Json(tp));
+        m_model->execute(AddFeatureCommand(f));
+        created.push_back(f->id);
+    }
+    if (ownGroup)
+        m_model->endCommandGroup();
+    const Analysis a = KernelEngine::analyze(doc());
+    for (const Uuid& fid : created)
+        if (const FeatureResult* r = a.result(fid); r && r->status == FeatureStatus::Error) {
+            if (ownGroup)
+                m_model->undo();
+            throw IpcError("Rebuild failed: " + r->message + (ownGroup ? " (the change was undone)" : ""), -32000,
+                           "REBUILD_FAILED", "Check the body ids (query_topology / list_bodies).");
+        }
+    return Json{{"feature_ids", created}, {"moved", int(created.size())}, {"target_mm", target},
+                {"bodies", bodiesSummary(a)}};
 }
 
 // ------------------------------------------------------------------ v0.4 lot 1

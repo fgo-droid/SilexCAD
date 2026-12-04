@@ -529,6 +529,56 @@ void paintIcon(QPainter& p, IconId id)
             p.setBrush(QColor(0x4a, 0xa3, 0xff));
             p.drawEllipse(QRectF(5, 3.5, 14, 7));
             break;
+        // ---------------------------------------------------------------- v0.8 primitives
+        case IconId::Sphere: {
+            QRadialGradient g(QPointF(9, 8), 12);
+            g.setColorAt(0, QColor(0x8c, 0xc4, 0xff));
+            g.setColorAt(1, QColor(0x2f, 0x66, 0xa8));
+            p.setPen(QPen(kInk, 1.2));
+            p.setBrush(g);
+            p.drawEllipse(QRectF(3.5, 3.5, 17, 17));
+            break;
+        }
+        case IconId::Cone:
+            p.setPen(QPen(kInk, 1.2));
+            p.setBrush(QColor(0x3d, 0x7c, 0xc4));
+            p.drawPolygon(QPolygonF{{12, 3}, {20, 17.5}, {4, 17.5}});
+            p.setBrush(QColor(0x2f, 0x66, 0xa8));
+            p.drawEllipse(QRectF(4, 14.5, 16, 6));
+            break;
+        case IconId::Torus: {
+            QPainterPath ring;
+            ring.addEllipse(QRectF(2.5, 6, 19, 12));
+            ring.addEllipse(QRectF(8, 10, 8, 4));
+            ring.setFillRule(Qt::OddEvenFill);
+            p.setPen(QPen(kInk, 1.2));
+            p.setBrush(QColor(0x3d, 0x7c, 0xc4));
+            p.drawPath(ring);
+            break;
+        }
+        case IconId::Prism: {
+            QPolygonF top, front;
+            for (int k = 0; k < 6; ++k) {
+                const double a = (30 + 60 * k) * M_PI / 180;
+                top << QPointF(12 + 8 * std::cos(a), 7 + 3.5 * std::sin(a));
+            }
+            p.setPen(QPen(kInk, 1.2));
+            p.setBrush(QColor(0x3d, 0x7c, 0xc4));
+            p.drawPolygon(QPolygonF{top[0], top[1], top[2], top[3], top[3] + QPointF(0, 11), top[2] + QPointF(0, 11),
+                                    top[1] + QPointF(0, 11), top[0] + QPointF(0, 11)});
+            p.setBrush(QColor(0x4a, 0xa3, 0xff));
+            p.drawPolygon(top);
+            break;
+        }
+        case IconId::Wedge:
+            p.setPen(QPen(kInk, 1.2));
+            p.setBrush(QColor(0x2f, 0x66, 0xa8));
+            p.drawPolygon(QPolygonF{{4, 8}, {4, 20}, {12, 16}, {12, 4}});
+            p.setBrush(QColor(0x4a, 0xa3, 0xff));
+            p.drawPolygon(QPolygonF{{12, 4}, {4, 8}, {14, 22}, {21, 18}});
+            p.setBrush(QColor(0x3d, 0x7c, 0xc4));
+            p.drawPolygon(QPolygonF{{4, 20}, {12, 16}, {21, 18}, {14, 22}});
+            break;
         // ---------------------------------------------------------------- v0.4
         case IconId::SplitBody:
             p.setPen(QPen(kInk, 1.2));

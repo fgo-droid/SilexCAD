@@ -5,6 +5,7 @@
 #include <QIcon>
 #include <QObject>
 #include <QPoint>
+#include <QPointF>
 #include <QString>
 #include <functional>
 #include <memory>
@@ -174,6 +175,26 @@ public:
 
     std::vector<MenuAction> contextActions();
 
+    // ---- v0.8 view & layout helpers
+    /// W: frames the selection (bodies, faces, edges, profiles), or everything when nothing is selected.
+    void fitView();
+    BBox selectionBox() const;
+    /// L: aligns the selected bodies on the min / center / max of their common box (9 clickable dots).
+    void startAlignBoxes();
+    /// D: copies the selected bodies in place (a Move/Copy step) and selects the copies, ready to be
+    /// placed with the gizmo or the arrow keys.
+    void duplicateSelection();
+    /// Ctrl+C / Ctrl+V: whole bodies through the system clipboard (B-Rep geometry, so it works between
+    /// documents and Silex windows). A pasted body is an Import step at the same place, selected.
+    bool copySelection();
+    bool pasteBodies();
+    static bool clipboardHasBodies();
+    /// v0.8 "body first" selection: a click selects the whole body, a second click on the selected
+    /// body goes down to the face / edge (off = the classic face / edge first selection).
+    bool bodyFirst() const { return m_bodyFirst; }
+    void setBodyFirst(bool on) { m_bodyFirst = on; }
+    bool alignMode() const { return m_alignMode; }
+
     // ---- Sketcher Pro: magnetic grid (toggle + step in the status bar, Alt bypasses it)
     bool gridSnap() const { return m_gridSnap; }
     double gridStep() const { return m_gridStep; }
@@ -235,6 +256,44 @@ private:
     std::set<Uuid> m_preIsolateHidden;
     void visibilityUpdated();
     double m_gridStep = 1.0;
+
+    // ---- direct manipulation of the selected bodies: gizmo + arrow keys.
+    // Every gesture is a TransformBody step of the timeline; consecutive gestures on the same
+    // bodies extend the last Move step instead of piling up new ones.
+    struct QuickMove
+    {
+        int drag = -1;   ///< dragged handle: 0..2 arrows X Y Z, 3..5 arcs X Y Z, -1 none
+        int hover = -1;
+        std::vector<Uuid> bodies;
+        Vec3 center0;    ///< gizmo center when the drag started
+        double t0 = 0;   ///< axis parameter under the cursor at press
+        QPointF px0, px; ///< press / current cursor position
+        double value = 0;  ///< current drag amount (mm or degrees)
+        FeaturePtr base;   ///< Move step extended by the drag (null: a new step)
+        Uuid id;           ///< id of the step being created
+    } m_qm;
+    std::vector<Uuid> quickMoveBodies() const;  ///< whole bodies selected outside any session
+    bool quickGizmo(Vec3* c, double* len) const;
+    FeaturePtr mergeableMove(const std::vector<Uuid>& bodies, int field) const;
+    FeaturePtr quickMoveNode(const FeaturePtr& base, const Uuid& id, const std::vector<Uuid>& bodies, int field,
+                             double amount) const;
+    bool quickMovePress(QMouseEvent* e);
+    void quickMoveDrag(QMouseEvent* e);
+    void quickMoveRelease();
+    void quickMoveCancel();
+    void paintQuickMove(QPainter& p);
+    bool nudgeSelection(QKeyEvent* e);
+
+    bool m_bodyFirst = true;
+    SelItem selectionLevel(const SelItem& hit) const;
+    std::vector<Uuid> m_selectAfterCompute;  ///< bodies to select once the next snapshot has them
+    bool m_alignMode = false;
+    int m_alignHover = -1;  ///< axis * 3 + (0 min, 1 center, 2 max)
+    bool alignDots(Vec3 pts[9], BBox* box) const;
+    int alignHit(QPointF px) const;
+    void applyAlign(int dot);
+    void paintAlign(QPainter& p);
+    void paintSelectionSize(QPainter& p);  ///< v0.8: "X × Y × Z mm" under the selection
 };
 
 }  // namespace silex::ui

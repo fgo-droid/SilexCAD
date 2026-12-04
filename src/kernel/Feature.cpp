@@ -82,8 +82,9 @@ void registerBuiltinFeatures()
     r.add(FeatureType::Sweep, makeOpSweep);
     r.add(FeatureType::Loft, makeOpLoft);
     r.add(FeatureType::OffsetFace, makeOpOffsetFace);
-    r.add(FeatureType::Box, makeOpBox);
-    r.add(FeatureType::Cylinder, makeOpCylinder);
+    for (const char* t : {FeatureType::Box, FeatureType::Cylinder, FeatureType::Sphere, FeatureType::Cone,
+                          FeatureType::Torus, FeatureType::Prism, FeatureType::Wedge})
+        r.add(t, makeOpPrimitive);
     r.add(FeatureType::RemoveBody, makeOpRemoveBody);
     r.add(FeatureType::DefeatureFace, makeOpDefeature);
     r.add(FeatureType::SplitBody, makeOpSplitBody);

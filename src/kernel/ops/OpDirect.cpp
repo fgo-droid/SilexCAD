@@ -1,14 +1,23 @@
 // Direct modelling without a sketch (ergonomics lot):
 //  * OpOffsetFace — Press / Pull: a planar face of a solid is extruded along its outward normal
 //    (BRepPrimAPI_MakePrism) and fused (distance > 0) or cut (distance < 0) with its body;
-//  * OpBox / OpCylinder — quick parametric primitives on an origin plane or a planar face.
+//  * OpPrimitive — quick parametric primitives (box, cylinder, and v0.8 sphere, cone, torus,
+//    polygonal prism, wedge) resting on an origin plane or a planar face.
 // All of them are ordinary timeline steps (editable, persistent names, preview).
 
 #include <cmath>
 
+#include <algorithm>
+
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
+#include <BRepPrimAPI_MakeSphere.hxx>
+#include <BRepPrimAPI_MakeTorus.hxx>
+#include <BRepPrimAPI_MakeWedge.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
@@ -144,6 +153,11 @@ void namePrimitiveFaces(NamedShape& ns, const Placement& frame, const std::strin
             else if (fn.dot(x) > 0.9) name = "xmax";
             else if (fn.dot(y) < -0.9) name = "ymin";
             else if (fn.dot(y) > 0.9) name = "ymax";
+            else {  // v0.8: oblique planar faces (prism sides, wedge slope): named by their direction
+                const double deg = std::atan2(fn.dot(y), fn.dot(x)) * 180.0 / kPi;
+                const double tilt = std::asin(std::clamp(fn.dot(n), -1.0, 1.0)) * 180.0 / kPi;
+                name = "side@" + std::to_string(int(std::lround(deg))) + "," + std::to_string(int(std::lround(tilt)));
+            }
         }
         ns.setFaceName(i, id + ":" + name);
     }
@@ -153,7 +167,7 @@ void namePrimitiveFaces(NamedShape& ns, const Placement& frame, const std::strin
 class OpPrimitive final : public ParametricFeature
 {
 public:
-    OpPrimitive(const FeatureNode& n, bool cylinder) : ParametricFeature(n), m_cylinder(cylinder) {}
+    using ParametricFeature::ParametricFeature;
 
     void execute(ExecContext& ctx) const override
     {
@@ -166,14 +180,83 @@ public:
         const Vec3 base = pl.toWorld({p.centerX, p.centerY}) + (p.height < 0 ? n * p.height : Vec3{});
         const double h = std::abs(p.height);
 
+        const std::string& type = m_node.type;
+        const Vec3 y = pl.yDir().normalized();
+        const gp_Ax2 axis(pnt(base), dir(n), dir(x));
         TopoDS_Shape shape;
-        if (m_cylinder) {
+        if (type == FeatureType::Cylinder) {
             if (p.diameter <= 1e-7)
                 throw FeatureError("The cylinder diameter must be positive");
-            BRepPrimAPI_MakeCylinder mk(gp_Ax2(pnt(base), dir(n), dir(x)), p.diameter / 2, h);
+            BRepPrimAPI_MakeCylinder mk(axis, p.diameter / 2, h);
             mk.Build();
             if (!mk.IsDone())
                 throw FeatureError("The cylinder could not be built");
+            shape = mk.Shape();
+        }
+        else if (type == FeatureType::Cone) {
+            if (p.diameter < 0 || p.topDiameter < 0 || (p.diameter <= 1e-7 && p.topDiameter <= 1e-7))
+                throw FeatureError("The cone diameters must be positive (one of them may be 0)");
+            if (std::abs(p.diameter - p.topDiameter) < 1e-7)
+                throw FeatureError("Equal diameters: use a cylinder");
+            // negative height: the cone hangs below the plane, its base stays on the plane
+            const double r0 = (p.height < 0 ? p.topDiameter : p.diameter) / 2;
+            const double r1 = (p.height < 0 ? p.diameter : p.topDiameter) / 2;
+            BRepPrimAPI_MakeCone mk(axis, r0, r1, h);
+            mk.Build();
+            if (!mk.IsDone())
+                throw FeatureError("The cone could not be built");
+            shape = mk.Shape();
+        }
+        else if (type == FeatureType::Sphere) {
+            BRepPrimAPI_MakeSphere mk(gp_Ax2(pnt(base + n * (h / 2)), dir(n), dir(x)), h / 2);
+            mk.Build();
+            if (!mk.IsDone())
+                throw FeatureError("The sphere could not be built");
+            shape = mk.Shape();
+        }
+        else if (type == FeatureType::Torus) {
+            if (p.diameter <= 2 * h + 1e-7)
+                throw FeatureError("The outer diameter must be more than twice the tube diameter (height)");
+            BRepPrimAPI_MakeTorus mk(gp_Ax2(pnt(base + n * (h / 2)), dir(n), dir(x)), (p.diameter - h) / 2, h / 2);
+            mk.Build();
+            if (!mk.IsDone())
+                throw FeatureError("The torus could not be built");
+            shape = mk.Shape();
+        }
+        else if (type == FeatureType::Prism) {
+            if (p.sides < 3 || p.sides > 64)
+                throw FeatureError("A prism has 3 to 64 sides");
+            if (p.diameter <= 1e-7)
+                throw FeatureError("The prism diameter must be positive");
+            BRepBuilderAPI_MakePolygon poly;
+            const double r = p.diameter / 2;
+            for (int k = 0; k < p.sides; ++k) {  // a flat side towards Y min
+                const double a = -kPi / 2 + kPi / p.sides + 2 * kPi * k / p.sides;
+                poly.Add(pnt(base + x * (r * std::cos(a)) + y * (r * std::sin(a))));
+            }
+            poly.Close();
+            BRepBuilderAPI_MakeFace face(poly.Wire(), true);
+            if (!face.IsDone())
+                throw FeatureError("The prism base could not be built");
+            BRepPrimAPI_MakePrism mk(face.Face(), gp_Vec(dir(n)) * h);
+            mk.Build();
+            if (!mk.IsDone())
+                throw FeatureError("The prism could not be built");
+            shape = mk.Shape();
+        }
+        else if (type == FeatureType::Wedge) {
+            if (p.length <= 1e-7 || p.width <= 1e-7)
+                throw FeatureError("The wedge length and width must be positive");
+            // MakeWedge frame: X = plane X, Y = the height direction, Z = X ^ Y. The wide base stays on
+            // the plane; a negative height mirrors the wedge to the other side (ridge below).
+            const Vec3 onPlane = pl.toWorld({p.centerX, p.centerY});
+            const bool down = p.height < 0;
+            const Vec3 corner = onPlane - x * (p.length / 2) + y * (down ? -p.width / 2 : p.width / 2);
+            const Vec3 z = down ? y : y * -1.0;  // Y = Z ^ X = +normal (up) or -normal (down)
+            BRepPrimAPI_MakeWedge mk(gp_Ax2(pnt(corner), dir(z), dir(x)), p.length, h, p.width, 0.0);
+            mk.Build();
+            if (!mk.IsDone())
+                throw FeatureError("The wedge could not be built");
             shape = mk.Shape();
         }
         else {
@@ -198,8 +281,6 @@ public:
             FeatureTool{tool, p.op == BooleanOp::NewBody ? BooleanOp::Join : p.op, body};
     }
 
-private:
-    bool m_cylinder;
 };
 
 }  // namespace
@@ -207,7 +288,6 @@ private:
 Placement resolveBasePlane(ExecContext& ctx, const SketchPlaneRef& ref) { return resolveBase(ctx, ref); }
 
 std::unique_ptr<ParametricFeature> makeOpOffsetFace(const FeatureNode& n) { return std::make_unique<OpOffsetFace>(n); }
-std::unique_ptr<ParametricFeature> makeOpBox(const FeatureNode& n) { return std::make_unique<OpPrimitive>(n, false); }
-std::unique_ptr<ParametricFeature> makeOpCylinder(const FeatureNode& n) { return std::make_unique<OpPrimitive>(n, true); }
+std::unique_ptr<ParametricFeature> makeOpPrimitive(const FeatureNode& n) { return std::make_unique<OpPrimitive>(n); }
 
 }  // namespace silex::kernel

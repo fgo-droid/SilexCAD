@@ -5,6 +5,8 @@
 #include <QFile>
 #include <QFont>
 #include <QFontDatabase>
+#include <QHBoxLayout>
+#include <QIcon>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPlainTextEdit>
@@ -48,7 +50,14 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent)
                       .arg(QString::fromLatin1(kSilexVersion), commit.toHtmlEscaped(), QStringLiteral(QT_VERSION_STR),
                            QString::fromLatin1(qVersion()), QString::fromStdString(KernelEngine::occtVersion())));
     head->setWordWrap(true);
-    lay->addWidget(head);
+    auto* headRow = new QHBoxLayout;
+    auto* logo = new QLabel(this);
+    logo->setPixmap(QIcon(QStringLiteral(":/icons/silex.png")).pixmap(96, 96));
+    logo->setAlignment(Qt::AlignTop);
+    headRow->addWidget(logo);
+    headRow->addSpacing(12);
+    headRow->addWidget(head, 1);
+    lay->addLayout(headRow);
 
     auto* tabs = new QTabWidget(this);
     const QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);

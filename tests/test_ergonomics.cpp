@@ -3,6 +3,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <set>
+
 #include "TestHelpers.h"
 
 using namespace silex;
@@ -148,4 +151,130 @@ TEST(Ergonomics, CylinderOnAFaceAndNegativeHeight)
     EXPECT_NEAR(bossTop->sig.center.x, 4, 1e-6);
     EXPECT_NEAR(bossTop->sig.center.z, 18, 1e-6);
     EXPECT_NEAR(a.bodies[0].volume, 30 * 30 * 10 + kPi * 36 * 8 + 6 * 6 * 5, 1e-6);
+}
+
+// ------------------------------------------------------------------ v0.8 primitives
+
+TEST(Primitives, SphereConeTorusVolumes)
+{
+    PrimitiveParams s;  // sphere: |height| is the diameter, resting on XY
+    s.height = 20;
+    auto sa = KernelEngine::analyze(docOf({primitive(FeatureType::Sphere, s)}));
+    expectAllOk(sa);
+    ASSERT_EQ(sa.bodies.size(), 1u);
+    EXPECT_TRUE(sa.bodies[0].valid);
+    EXPECT_NEAR(sa.bodies[0].volume, 4.0 / 3.0 * kPi * 1000, 1e-3);
+    EXPECT_NEAR(sa.bodies[0].bbox.min.z, 0, 1e-6);
+    EXPECT_NEAR(sa.bodies[0].bbox.max.z, 20, 1e-6);
+
+    PrimitiveParams c;  // pointed cone, then a frustum
+    c.diameter = 20;
+    c.height = 30;
+    auto ca = KernelEngine::analyze(docOf({primitive(FeatureType::Cone, c)}));
+    expectAllOk(ca);
+    ASSERT_EQ(ca.bodies.size(), 1u);
+    EXPECT_NEAR(ca.bodies[0].volume, kPi * 100 * 30 / 3, 1e-3);
+    c.topDiameter = 10;
+    c.height = 10;
+    auto fa = KernelEngine::analyze(docOf({primitive(FeatureType::Cone, c)}));
+    expectAllOk(fa);
+    EXPECT_NEAR(fa.bodies[0].volume, kPi * 10 / 3 * (100 + 50 + 25), 1e-3);
+
+    PrimitiveParams t;  // torus: outer diameter 30, tube diameter 6
+    t.diameter = 30;
+    t.height = 6;
+    auto ta = KernelEngine::analyze(docOf({primitive(FeatureType::Torus, t)}));
+    expectAllOk(ta);
+    ASSERT_EQ(ta.bodies.size(), 1u);
+    EXPECT_NEAR(ta.bodies[0].volume, 2 * kPi * kPi * 12 * 9, 1e-3);
+    EXPECT_NEAR(ta.bodies[0].bbox.max.x, 15, 1e-6);
+    EXPECT_NEAR(ta.bodies[0].bbox.min.z, 0, 1e-6);
+    EXPECT_NEAR(ta.bodies[0].bbox.max.z, 6, 1e-6);
+
+    t.diameter = 10;  // tube too thick for the ring
+    auto bad = KernelEngine::analyze(docOf({primitive(FeatureType::Torus, t)}));
+    EXPECT_EQ(bad.results[0].status, FeatureStatus::Error);
+}
+
+TEST(Primitives, PrismAndWedge)
+{
+    PrimitiveParams p;  // hexagonal prism, circumscribed diameter 20, a flat side towards Y min
+    p.sides = 6;
+    p.diameter = 20;
+    p.height = 10;
+    auto pa = KernelEngine::analyze(docOf({primitive(FeatureType::Prism, p)}));
+    expectAllOk(pa);
+    ASSERT_EQ(pa.bodies.size(), 1u);
+    EXPECT_TRUE(pa.bodies[0].valid);
+    EXPECT_NEAR(pa.bodies[0].volume, 1.5 * std::sqrt(3.0) * 100 * 10, 1e-6);
+    EXPECT_NEAR(pa.bodies[0].bbox.min.y, -10 * std::cos(kPi / 6), 1e-6);
+    EXPECT_EQ(pa.bodies[0].faces, 8);
+    // every face has its own persistent name (the 6 sides are told apart by their direction)
+    std::set<std::string> names(pa.bodies[0].faceNames.begin(), pa.bodies[0].faceNames.end());
+    EXPECT_EQ(names.size(), pa.bodies[0].faceNames.size());
+
+    PrimitiveParams w;  // wedge 40 x 20 x 10: vertical face at X min, slope down to X max
+    w.length = 40;
+    w.width = 20;
+    w.height = 10;
+    auto wa = KernelEngine::analyze(docOf({primitive(FeatureType::Wedge, w)}));
+    expectAllOk(wa);
+    ASSERT_EQ(wa.bodies.size(), 1u);
+    EXPECT_TRUE(wa.bodies[0].valid);
+    EXPECT_NEAR(wa.bodies[0].volume, 40 * 20 * 10 / 2.0, 1e-6);
+    EXPECT_NEAR(wa.bodies[0].bbox.min.x, -20, 1e-6);
+    EXPECT_NEAR(wa.bodies[0].bbox.max.x, 20, 1e-6);
+    EXPECT_NEAR(wa.bodies[0].bbox.min.y, -10, 1e-6);
+    EXPECT_NEAR(wa.bodies[0].bbox.max.y, 10, 1e-6);
+    EXPECT_NEAR(wa.bodies[0].bbox.max.z, 10, 1e-6);
+    std::set<std::string> wn(wa.bodies[0].faceNames.begin(), wa.bodies[0].faceNames.end());
+    EXPECT_EQ(wn.size(), wa.bodies[0].faceNames.size());
+
+    w.height = -10;  // mirrored below the plane, the wide base stays on the plane
+    auto wd = KernelEngine::analyze(docOf({primitive(FeatureType::Wedge, w)}));
+    expectAllOk(wd);
+    EXPECT_NEAR(wd.bodies[0].volume, 4000, 1e-6);
+    EXPECT_NEAR(wd.bodies[0].bbox.min.z, -10, 1e-6);
+    EXPECT_NEAR(wd.bodies[0].bbox.max.z, 0, 1e-6);
+}
+
+TEST(Primitives, NewFieldsJsonStaysCompatible)
+{
+    PrimitiveParams b;  // a Box written by v0.8 has no new keys: older files stay byte-identical
+    const Json jb = Json(b);
+    EXPECT_FALSE(jb.contains("sides"));
+    EXPECT_FALSE(jb.contains("topDiameter"));
+    PrimitiveParams p;
+    p.sides = 8;
+    p.topDiameter = 4;
+    const PrimitiveParams q = Json(p).get<PrimitiveParams>();
+    EXPECT_EQ(q.sides, 8);
+    EXPECT_EQ(q.topDiameter, 4);
+}
+
+TEST(Primitives, DuplicateInPlaceThenMoveTheCopy)
+{
+    PrimitiveParams b;  // the D key: a Move/Copy step with no offset, then a Move of the copy "<id>#1"
+    b.length = b.width = b.height = 10;
+    auto box = primitive(FeatureType::Box, b);
+    TransformBodyParams cp;
+    cp.bodies = {box->id};
+    cp.copy = true;
+    auto copy = makeFeature(FeatureType::TransformBody, "Copy1", Json(cp));
+    TransformBodyParams mv;
+    mv.bodies = {copy->id + "#1"};
+    mv.dx = 25;
+    auto move = makeFeature(FeatureType::TransformBody, "Move1", Json(mv));
+    auto a = KernelEngine::analyze(docOf({box, copy, move}));
+    expectAllOk(a);
+    ASSERT_EQ(a.bodies.size(), 2u);
+    double maxX = -1e9, minX = 1e9;
+    for (const auto& body : a.bodies) {
+        EXPECT_TRUE(body.valid);
+        EXPECT_NEAR(body.volume, 1000, 1e-6);
+        maxX = std::max(maxX, body.bbox.max.x);
+        minX = std::min(minX, body.bbox.min.x);
+    }
+    EXPECT_NEAR(minX, -5, 1e-6);  // the original stays in place
+    EXPECT_NEAR(maxX, 30, 1e-6);  // the copy moved by 25 mm
 }

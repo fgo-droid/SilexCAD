@@ -85,6 +85,13 @@ private:
     // ergonomics lot: direct modelling without a sketch
     Json createBox(const Json& p);
     Json createCylinder(const Json& p);
+    // v0.8 primitives & layout
+    Json createSphere(const Json& p);
+    Json createCone(const Json& p);
+    Json createTorus(const Json& p);
+    Json createPrism(const Json& p);
+    Json createWedge(const Json& p);
+    Json alignBoundingBoxes(const Json& p);
     Json pressPull(const Json& p);
     Json createPrimitive(const Json& p, const char* type);
     // v0.4 lot 0

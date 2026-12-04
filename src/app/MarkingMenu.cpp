@@ -3,8 +3,11 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPointer>
+#include <QTimer>
 #include <QtMath>
 
+#include "Icons.h"
 #include "Theme.h"
 
 namespace silex::ui {
@@ -19,6 +22,20 @@ void MarkingMenu::popup(QWidget* parent, QPoint center, std::vector<MenuAction> 
 {
     if (items.empty())
         return;
+    // At most 12 sectors stay readable: beyond, the 12th becomes "More..." and opens a second ring
+    // with the rest (the entries used to be cut off silently).
+    if (items.size() > 12) {
+        std::vector<MenuAction> rest(std::make_move_iterator(items.begin() + 11), std::make_move_iterator(items.end()));
+        items.resize(11);
+        QPointer<QWidget> guard(parent);
+        items.push_back({tr("More..."), icon(IconId::Hint), [guard, center, rest = std::move(rest)]() mutable {
+                             // after this menu has closed and released the mouse
+                             QTimer::singleShot(0, guard, [guard, center, rest = std::move(rest)]() mutable {
+                                 if (guard)
+                                     popup(guard, center, std::move(rest));
+                             });
+                         }});
+    }
     auto* m = new MarkingMenu(parent, center, std::move(items));
     m->show();
     m->raise();

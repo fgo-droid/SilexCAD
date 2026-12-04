@@ -132,7 +132,7 @@ espace écran pour les arêtes.
     `sketch_add_constraints` accepte `midpoint`, `symmetry` (`"axis"`), `concentric`, `collinear`.
 * **Ergonomie & navigation** :
   * **ViewCube** (`src/app/ViewCube`) en haut à droite de la vue : 6 faces, 12 arêtes et 8 coins cliquables avec
-    surbrillance, bouton Maison (iso + cadrage), flèches de roulis à 90° en vue alignée, animation SLERP de ~200 ms,
+    surbrillance, **glisser sur le cube = orbite libre** (aimantation à moins de 8° d'une vue standard), bouton Maison (iso + cadrage), flèches de roulis à 90° en vue alignée, animation SLERP de ~200 ms,
     libellés selon la langue du système.
   * **Press/Pull** (`Q`) : sur un profil fermé = extrusion ; sur une face plane = fonction `OffsetFace`
     (`BRepPrimAPI_MakePrism` le long de la normale, fusion si > 0, enlèvement si < 0), flèche orange, aperçu bleu / rouge,
@@ -141,7 +141,8 @@ espace écran pour les arêtes.
     centre de la face), centre, dimensions, hauteur, opération New body / Join / Cut.
   * **Barre d'état** : voyant MCP (gris prêt / vert agent connecté / orange IPC désactivé), nombre de triangles, temps
     de recalcul, bouton d'accrochage grille (Off, 0,5, 1, 2, 5 mm).
-  * MCP : `create_box`, `create_cylinder`, `press_pull`.
+  * MCP : `create_box`, `create_cylinder`, `press_pull` (v0.8 : `create_sphere`, `create_cone`, `create_torus`,
+    `create_prism`, `create_wedge`, `align_bounding_boxes`).
 * **v0.4** (feuille de route en 4 lots, `schema_version: "0.4"`, fichiers 0.1 à 0.3 toujours lisibles) :
   * **Lot 0 — corps & faces** : `Suppr` sur un corps = étape `RemoveBody` (historique intact, annulable) ; `Suppr`
     sur des faces = `DefeatureFace` (`BRepAlgoAPI_Defeaturing`, cicatrisation, STEP sans historique compris) ;
@@ -211,13 +212,14 @@ espace écran pour les arêtes.
 | Apprendre (v0.4) | `F1` mode guidé · Expliquer (esquisse) · Hint · Guided tour |
 | Makers (v0.5) | `Maj+H` perçage / insert · Create ▾ : Insert Component, Enclosure Wizard · Modify ▾ : Lay Flat on Bed · Bed (barre d'état) · profil Essentiel / Complet (en haut à droite) |
 | Sélection | glisser dans le vide : → fenêtre · ← capture · `Ctrl+A` (esquisse) · `N` vue normale (esquisse) · clic droit : contraintes compatibles |
-| Modélisation directe | `Q` pousser / tirer · `Maj+B` boîte · `Maj+Y` cylindre · ViewCube (faces, arêtes, coins, Maison) |
+| Modélisation directe | `Q` pousser / tirer · `Maj+B` boîte · `Maj+Y` cylindre · Create ▾ : sphère, cône, tore, prisme, coin · ViewCube (faces, arêtes, coins, Maison) |
+| Corps (v0.8) | clic : corps entier, 2e clic : face / arête · gizmo flèches / arcs (`Ctrl` grille / 15°) · flèches clavier (`Maj` ×10, `PgUp`/`PgDn` Z) · `L` aligner · `D` dupliquer · `Ctrl+C` / `Ctrl+V` · `W` cadrer la sélection · `Ctrl+K` rechercher une commande |
 | Modèle | `S` esquisse · `E` extrusion · `R` révolution · `F` congé · `C` chanfrein · `H` coque · `M` symétrie · `Maj+P` / `Maj+C` répétitions · `Maj+W` balayage · `Maj+L` lissage · `W`/`Home` cadrer · `0 1 3 7` vues |
 | Analyse (v0.3) | `I` mesure · `Maj+I` interférences · `Alt+S` coupe · `Ctrl+P` paramètres · `Ctrl+D` mise en plan · `Ctrl+3` export 3MF |
 | Esquisse | `L` ligne · `R` rectangle · `Maj+R` rectangle par centre · `C` cercle · `A` arc · `U` oblong · `D` cote · `X` construction · `Suppr` · `Entrée` terminer |
 | Édition 2D | `T` ajuster · `Maj+F` congé · `Maj+O` décaler · valeur + `Tab` / `Entrée` pendant le tracé · `Alt` ignore la grille |
 | Contraintes | `H` `V` `I` `P` `K` `Q` `F` · `Maj+T` tangente · `M` milieu · `S` symétrie · `O` concentrique |
-| Navigation | molette : zoom au curseur · clic milieu : pan · Maj+clic milieu ou Alt+clic gauche : orbite |
+| Navigation | molette : zoom au curseur · **Cura** (défaut) : clic droit glissé = orbite, Maj+clic droit glissé = pan, clic droit simple = menu radial · **Fusion** : clic milieu = pan, Maj+clic milieu ou Alt+clic gauche = orbite (menu ? > Mouse navigation) |
 
 ## Compilation (Windows)
 
@@ -377,6 +379,49 @@ capture et l'export STEP/STL.
 * MCP : `create_emboss_text`, `sketch_import_vector`, `sketch_set_canvas` (calibration
   `{"p1_px", "p2_px", "distance_mm"}`).
 * Le format passe en `schema_version: "0.7"` ; les fichiers 0.1 à 0.5 restent lisibles.
+
+## v0.8 — Manipulation directe des corps
+
+* **Navigation Cura / Fusion** (menu **?** > *Mouse navigation*, réglage `ui/navigation`, Cura par défaut) :
+  en mode Cura, clic droit glissé = orbite, `Maj` + clic droit glissé = panoramique ; un clic droit **sans**
+  glisser (< 5 px) rejoue l'appui au client et ouvre le menu radial. Le mode Fusion garde la navigation
+  historique (milieu = pan, `Maj`+milieu / `Alt`+gauche = orbite). Implémentation : `Viewport::NavStyle`.
+* **Sélection « corps d'abord »** (réglage `ui/bodyFirst`, activé par défaut) : le premier clic sélectionne le
+  corps entier, un second clic sur ce corps descend à la face / l'arête (`Workspace::selectionLevel`). Le
+  survol teinte le corps entier.
+* **Gizmo sur les corps sélectionnés** (`src/app/MoveGizmo`, partagé avec DirectEditor) : 3 flèches + 3 arcs
+  dès qu'un ou plusieurs corps sont sélectionnés, aperçu en direct, `Ctrl` = pas de grille / 15°, `Échap`
+  annule. Le relâchement crée une étape `TransformBody`, **fusionnée** avec l'étape Move précédente si elle
+  porte sur les mêmes corps (pas d'empilement de dizaines de Move dans la timeline).
+* **Flèches du clavier** : déplacement du pas de grille (`Maj` ×10), axe choisi selon l'orientation de la caméra ;
+  `PgUp` / `PgDn` ou `Ctrl+↑↓` en Z.
+* **Primitives** `Sphere`, `Cone` (tronc possible : `topDiameter`), `Torus`, `Prism` (3 à 64 côtés), `Wedge`
+  (coin) en plus de Box / Cylinder : même panneau (`FeatureEditor`), même placement (plan / face / plan de
+  construction), opérations New body / Join / Cut / Intersect. Noyau : `makeOpPrimitive` (`OpDirect.cpp`) ;
+  les faces planes obliques sont nommées `side@<deg>,<tilt>` (TNP). Champs JSON écrits seulement s'ils
+  diffèrent du défaut : les anciens fichiers restent identiques.
+* **Aligner par boîtes englobantes** (`L`) : 9 pastilles (min / centre / max sur X, Y, Z) autour de la
+  sélection ; un clic aligne tous les corps (une étape Move par corps, une seule annulation).
+* **Cadrer la sélection** (`W`, `Home` = tout cadrer) : corps, faces, arêtes ou profils (`Viewport::fitBox`).
+* **Dupliquer** (`D`) : copie sur place (`TransformBody` *copy*), la copie est sélectionnée et se déplace aussitôt.
+* **Copier / coller** (`Ctrl+C` / `Ctrl+V`) : le B-Rep des corps passe par le presse-papiers système (MIME
+  `application/x-silex-bodies`), donc aussi entre documents et entre fenêtres Silex. Chaque corps collé devient
+  une étape Import au même endroit, sélectionnée (`KernelEngine::bodiesAsBrep`).
+* **Cotes de la sélection** : étiquette « X × Y × Z mm » sous la boîte englobante projetée.
+* **Recherche de commande** (`Ctrl+K`, `src/app/CommandPalette`) : toutes les actions de la fenêtre, recherche
+  sans accents ni casse dans le libellé, le nom anglais et l'infobulle ; `Entrée` lance, `↑↓` choisit.
+* **Menu radial** : au-delà de 12 commandes, l'entrée **More...** ouvre un second anneau (plus d'items coupés).
+* **Interface en français** (menu **?** > *Language / Langue* : auto / Français / English, réglage
+  `ui/language`, option `--lang fr|en`) : dictionnaire JSON `resources/i18n/fr.json` chargé par
+  `JsonTranslator` (`src/app/Translator`), sans dépendance à Qt Linguist. Workflow :
+  `python tools/i18n/extract_tr.py --check` liste les chaînes `tr()` sans traduction (0 attendu) ; les
+  placeholders `%1` / `%n` et les balises HTML doivent être conservés. Restent en anglais : libellés du
+  ViewCube et messages du noyau (noms de corps, erreurs de reconstruction).
+* **Correctif** : cliquer dans une primitive en cours d'édition ne la reprend plus comme sa propre face de base
+  (« The base face no longer exists »).
+* MCP : `create_sphere`, `create_cone`, `create_torus`, `create_prism`, `create_wedge` (mêmes règles de
+  placement que `create_box`) et `align_bounding_boxes` (`body_ids`, `axis` x/y/z, `align` min/center/max,
+  `reference_body_id` optionnel). Test `Ipc.V08PrimitivesAndAlignBoxesHeadless` ; tests noyau `Primitives.*`.
 
 ## Fiabilité et portabilité
 

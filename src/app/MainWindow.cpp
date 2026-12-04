@@ -57,6 +57,9 @@
 #include "SketchEditor.h"
 #include "LearnPanel.h"
 #include "Theme.h"
+#include "Translator.h"
+#include "CommandPalette.h"
+#include <QShortcut>
 #include "Timeline.h"
 #include "Viewport.h"
 #include "Workspace.h"
@@ -94,8 +97,15 @@ MainWindow::~MainWindow()
 void MainWindow::buildUi()
 {
     m_vp = new Viewport(this);
+    m_vp->setNavStyle(QSettings().value("ui/navigation", "cura").toString() == "fusion" ? Viewport::NavStyle::Fusion
+                                                                                        : Viewport::NavStyle::Cura);
     setCentralWidget(m_vp);
     m_ws = new Workspace(m_model, m_vp, this);
+    m_ws->setBodyFirst(QSettings().value("ui/bodyFirst", true).toBool());
+    // v0.8: command search, from anywhere in the window
+    auto* palette = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_K), this);
+    palette->setContext(Qt::WindowShortcut);
+    connect(palette, &QShortcut::activated, this, [this] { CommandPalette::open(this); });
 
     // Timeline (bottom, always visible)
     m_timeline = new Timeline(m_model, this);
@@ -421,6 +431,11 @@ void MainWindow::buildActions()
     pro << group(IconId::Box, tr("Create"),
           {{IconId::Box, tr("Box"), "Shift+B", [this] { m_ws->startFeature(FeatureType::Box); }},
            {IconId::Cylinder, tr("Cylinder"), "Shift+Y", [this] { m_ws->startFeature(FeatureType::Cylinder); }},
+           {IconId::Sphere, tr("Sphere"), "", [this] { m_ws->startFeature(FeatureType::Sphere); }},
+           {IconId::Cone, tr("Cone"), "", [this] { m_ws->startFeature(FeatureType::Cone); }},
+           {IconId::Torus, tr("Torus"), "", [this] { m_ws->startFeature(FeatureType::Torus); }},
+           {IconId::Prism, tr("Prism (polygon)"), "", [this] { m_ws->startFeature(FeatureType::Prism); }},
+           {IconId::Wedge, tr("Wedge"), "", [this] { m_ws->startFeature(FeatureType::Wedge); }},
            {IconId::Rib, tr("Rib"), "", [this] { m_ws->startFeature(FeatureType::Rib); }},
            {IconId::Hole, tr("Hole / Insert"), "Shift+H", [this] { m_ws->startFeature(FeatureType::FastenerHole); }},
            {IconId::Text, tr("Text (Emboss / Engrave)"), "Shift+T", [this] { m_ws->startFeature(FeatureType::EmbossText); }},
@@ -449,6 +464,7 @@ void MainWindow::buildActions()
            {IconId::DeleteFace, tr("Delete Face"), tr("Del"), [this] { m_ws->startDeleteFace(); }},
            {IconId::MoveBody, tr("Move/Copy"), "", [this] { m_ws->startFeature(FeatureType::TransformBody); }},
            {IconId::Align, tr("Align"), "", [this] { m_ws->startAlign("face"); }},
+           {IconId::Align, tr("Align bounding boxes"), "L", [this] { m_ws->startAlignBoxes(); }},
            {IconId::LayFlat, tr("Lay Flat on Bed"), "", [this] { m_ws->startLayFlat(); }}});
     pro << group(IconId::LinearPattern, tr("Pattern"),
           {{IconId::Mirror, tr("Mirror"), "M", [this] { m_ws->startFeature(FeatureType::Mirror); }},
@@ -482,7 +498,7 @@ void MainWindow::buildActions()
     };
     pro << shortcutTool(IconId::Drawing, tr("Drawing"), QKeySequence(tr("Ctrl+D")), [this] { showDrawing(); });
     pro << shortcutTool(IconId::Parameters, tr("Parameters"), QKeySequence(tr("Ctrl+P")), [this] { showParameters(); });
-    tool(IconId::Fit, tr("Fit"), "W", [this] { m_vp->fitAll(); });
+    tool(IconId::Fit, tr("Fit"), "W", [this] { m_ws->fitView(); });
     shortcutTool(IconId::Learn, tr("Learn"), QKeySequence(tr("F1")), [this] { m_learnDock->setVisible(!m_learnDock->isVisible()); });
     {
         // profile switch, at the right end of the bar
@@ -913,14 +929,20 @@ void MainWindow::rebuildDefaultInspector()
         lay->addWidget(l);
     }
 
+    const QString nav = m_vp->navStyle() == Viewport::NavStyle::Cura
+                            ? tr("Right-drag: orbit · Shift+right: pan · Right click: marking menu<br>"
+                                 "Middle-drag: pan · Wheel: zoom<br>")
+                            : tr("Right-drag: marking menu<br>"
+                                 "Middle-drag: pan · Shift+middle: orbit · Wheel: zoom<br>");
     auto* help = new QLabel(
-        tr("<b>Shortcuts</b><br>"
-           "S sketch · E extrude · R revolve · F fillet · C chamfer<br>"
-           "Right-drag: marking menu<br>"
-           "Middle-drag: pan · Shift+middle: orbit · Wheel: zoom<br>"
-           "Alt+left: orbit · W / Home: fit · 0/1/3/7: views<br>"
+        tr("<b>Shortcuts</b> · <b>Ctrl+K</b>: search a command<br>"
+           "S sketch · E extrude · R revolve · F fillet · C chamfer<br>") + nav +
+        tr("Alt+left: orbit · W: fit selection · Home: fit all · 0/1/3/7: views<br>"
            "Double-click a profile: extrude · a timeline item: edit<br>"
-           "Double-click a body: select it (Ctrl: add) · B: combine<br>"
+           "Click a body: select it · click again: face / edge (Ctrl: add) · B: combine<br>"
+           "Selected bodies: drag the arrows / arcs (Ctrl: grid / 15°)<br>"
+           "Arrows: move by the grid step (Shift ×10) · Ctrl+↑↓ / PgUp PgDn: Z<br>"
+           "L: align the selected bodies (min / center / max) · D: duplicate<br>"
            "<b>v0.3</b> I measure · Shift+I interference · Alt+S section<br>"
            "Shift+W sweep · Shift+L loft · Ctrl+P parameters<br>"
            "Ctrl+D drawing · Ctrl+3 export 3MF<br>"
@@ -940,12 +962,60 @@ QToolButton* MainWindow::buildHelpButton(QWidget* parent)
 {
     auto* help = new QToolButton(parent);
     help->setText(tr("?"));
-    help->setToolTip(tr("Help: About Silex / Licenses, autosave"));
+    help->setToolTip(tr("Help: About Silex / Licenses, mouse navigation, autosave"));
     help->setPopupMode(QToolButton::InstantPopup);
     help->setStyleSheet("QToolButton { font-weight: bold; font-size: 15px; padding: 0 6px; }");
     auto* menu = new QMenu(help);
     menu->addAction(tr("About Silex / Licenses..."), this, [this] { AboutDialog(this).exec(); });
+    menu->addAction(tr("Search a command...") + "	Ctrl+K", this, [this] { CommandPalette::open(this); });
     menu->addSeparator();
+    QMenu* navMenu = menu->addMenu(tr("Mouse navigation"));
+    auto* navGroup = new QActionGroup(navMenu);
+    const auto addNav = [&](const QString& text, const QString& tip, Viewport::NavStyle style, const char* key) {
+        QAction* a = navMenu->addAction(text);
+        a->setToolTip(tip);
+        a->setCheckable(true);
+        a->setChecked(m_vp->navStyle() == style);
+        navGroup->addAction(a);
+        connect(a, &QAction::triggered, this, [this, style, key] {
+            m_vp->setNavStyle(style);
+            QSettings().setValue("ui/navigation", key);
+            if (!m_ws->hasSession())
+                rebuildDefaultInspector();
+        });
+    };
+    navMenu->setToolTipsVisible(true);
+    addNav(tr("Cura (right: orbit, Shift+right: pan)"),
+           tr("Right-drag orbits, Shift+right-drag pans, a right click opens the marking menu"),
+           Viewport::NavStyle::Cura, "cura");
+    addNav(tr("Fusion (middle: pan, Shift+middle: orbit)"),
+           tr("Middle-drag pans, Shift+middle-drag orbits, the right button opens the marking menu"),
+           Viewport::NavStyle::Fusion, "fusion");
+    // v0.8: interface language (applied at the next start: every widget is built with tr())
+    QMenu* langMenu = menu->addMenu(QString::fromUtf8("Language / Langue"));
+    auto* langGroup = new QActionGroup(langMenu);
+    const QString current = QSettings().value("ui/language", "auto").toString();
+    for (const auto& [code, label] : {std::pair{QString("auto"), QString::fromUtf8("Automatic / Automatique")},
+                                      std::pair{QString("fr"), QString::fromUtf8("Français")},
+                                      std::pair{QString("en"), QString("English")}}) {
+        QAction* a = langMenu->addAction(label);
+        a->setCheckable(true);
+        a->setChecked(current == code);
+        langGroup->addAction(a);
+        connect(a, &QAction::triggered, this, [this, code = code] {
+            setUiLanguage(code);
+            statusBar()->showMessage(QString::fromUtf8("Restart Silex to apply the language — "
+                                                       "Redémarrez Silex pour appliquer la langue"),
+                                     10000);
+        });
+    }
+    QAction* bodyFirst = menu->addAction(tr("Click selects the whole body (click again: face / edge)"));
+    bodyFirst->setCheckable(true);
+    bodyFirst->setChecked(m_ws->bodyFirst());
+    connect(bodyFirst, &QAction::toggled, this, [this](bool on) {
+        m_ws->setBodyFirst(on);
+        QSettings().setValue("ui/bodyFirst", on);
+    });
     QMenu* autosave = menu->addMenu(tr("Autosave"));
     QAction* enabled = autosave->addAction(tr("Enabled"));
     enabled->setCheckable(true);

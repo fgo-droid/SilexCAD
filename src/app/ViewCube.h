@@ -30,6 +30,7 @@ protected:
     void paintEvent(QPaintEvent* e) override;
     void mouseMoveEvent(QMouseEvent* e) override;
     void mousePressEvent(QMouseEvent* e) override;
+    void mouseReleaseEvent(QMouseEvent* e) override;
     void leaveEvent(QEvent* e) override;
 
 private:
@@ -47,12 +48,18 @@ private:
     QRectF buttonRect(Button b) const;
     Button buttonAt(QPointF pos) const;
     bool regionAt(QPointF pos, QVector3D* dir) const;
+    void clickAt(QPointF pos);
+    void snapToNearestView();
 
     Viewport* m_vp;
     QQuaternion m_rot;
     QVector3D m_hoverDir;
     bool m_hoverRegion = false;
     Button m_hoverButton = Button::None;
+    // drag on the cube = free orbit (a click without drag keeps the standard views)
+    bool m_pressed = false;
+    bool m_dragging = false;
+    QPointF m_pressPos, m_lastPos;
 };
 
 }  // namespace silex::ui

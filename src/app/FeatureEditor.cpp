@@ -15,6 +15,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QtMath>
@@ -77,11 +78,11 @@ FeatureEditor::FeatureEditor(Workspace& ws, std::string type, FeaturePtr existin
             m_faceBody = p.body;
             m_value = p.distance;
         }
-        else if (m_type == FeatureType::Box || m_type == FeatureType::Cylinder) {
+        else if (isPrimitive()) {
             m_prim = m_existing->as<PrimitiveParams>();
             m_value = m_prim.height;
             m_op = m_prim.op;
-            for (const char* ptr : {"/centerX", "/centerY", "/length", "/width", "/diameter"})
+            for (const char* ptr : {"/centerX", "/centerY", "/length", "/width", "/diameter", "/topDiameter"})
                 if (auto e = fieldExpression(m_existing->params, ptr); !e.empty())
                     m_exprs[ptr] = e;
         }
@@ -121,8 +122,13 @@ FeatureEditor::FeatureEditor(Workspace& ws, std::string type, FeaturePtr existin
         else if (isPrimitive()) {
             m_value = 10.0;
             m_op = BooleanOp::NewBody;
-            if (m_type == FeatureType::Cylinder)
-                m_prim.diameter = 20;
+            m_prim.diameter = 20;
+            if (m_type == FeatureType::Sphere || m_type == FeatureType::Cone)
+                m_value = 20.0;  // sphere: the height is the diameter
+            else if (m_type == FeatureType::Torus) {
+                m_prim.diameter = 30;
+                m_value = 6.0;   // torus: the height is the tube diameter
+            }
         }
         else
             m_value = 1.0;
@@ -178,7 +184,12 @@ bool FeatureEditor::isShell() const { return m_type == FeatureType::Shell; }
 
 bool FeatureEditor::isOffsetFace() const { return m_type == FeatureType::OffsetFace; }
 
-bool FeatureEditor::isPrimitive() const { return m_type == FeatureType::Box || m_type == FeatureType::Cylinder; }
+bool FeatureEditor::isPrimitive() const
+{
+    return m_type == FeatureType::Box || m_type == FeatureType::Cylinder || m_type == FeatureType::Sphere ||
+           m_type == FeatureType::Cone || m_type == FeatureType::Torus || m_type == FeatureType::Prism ||
+           m_type == FeatureType::Wedge;
+}
 
 Placement FeatureEditor::primitivePlane() const
 {
@@ -433,6 +444,14 @@ void FeatureEditor::onSnapshot()
 
 void FeatureEditor::onPicked(const SelItem& item, bool)
 {
+    // A face made by this very step (its live preview is pickable) cannot be its own base: the
+    // step would depend on itself and fail with "the base face no longer exists".
+    if (item.kind == SelKind::Face && (isPrimitive() || isOffsetFace()) && !m_id.empty() &&
+        item.name.find(m_id) != std::string::npos) {
+        m_ws.status(QObject::tr("This face belongs to the shape being edited: drag the arrow, or click a face of "
+                                "another body to build on it"));
+        return;
+    }
     if (item.kind == SelKind::Profile && isProfileBased()) {
         auto it = std::find_if(m_profiles.begin(), m_profiles.end(),
                                [&](const auto& p) { return p.first == item.owner && p.second == item.name; });
@@ -770,7 +789,7 @@ void FeatureEditor::paintOverlay(QPainter& p)
                : m_tools.empty() ? QObject::tr("Click the tool body (or bodies)")
                                  : QObject::tr("%1 ← %n tool body(ies)", nullptr, int(m_tools.size())).arg(bodyName(m_target));
     else
-        hint = m_edges.empty() ? QObject::tr("Select edges to %1").arg(m_type == FeatureType::Fillet ? "fillet" : "chamfer")
+        hint = m_edges.empty() ? (m_type == FeatureType::Fillet ? QObject::tr("Select the edges to fillet") : QObject::tr("Select the edges to chamfer"))
                                : QObject::tr("%n edge(s) selected", nullptr, int(m_edges.size()));
     QFont f = p.font();
     f.setPixelSize(12);
@@ -962,15 +981,38 @@ QWidget* FeatureEditor::createPanel(QWidget* parent)
         };
         field(QObject::tr("Center X"), &m_prim.centerX, "/centerX", -1e5);
         field(QObject::tr("Center Y"), &m_prim.centerY, "/centerY", -1e5);
-        if (m_type == FeatureType::Box) {
+        const QString dia = QString(QChar(0x2300));
+        if (m_type == FeatureType::Box || m_type == FeatureType::Wedge) {
             field(QObject::tr("Length (X)"), &m_prim.length, "/length", 0.001);
             field(QObject::tr("Width (Y)"), &m_prim.width, "/width", 0.001);
         }
-        else
-            field(QObject::tr("Diameter (%1)").arg(QChar(0x2300)), &m_prim.diameter, "/diameter", 0.001);
+        else if (m_type == FeatureType::Cone) {
+            field(QObject::tr("Base diameter (%1)").arg(dia), &m_prim.diameter, "/diameter", 0);
+            field(QObject::tr("Top diameter (%1)").arg(dia), &m_prim.topDiameter, "/topDiameter", 0);
+        }
+        else if (m_type == FeatureType::Prism) {
+            auto* sides = new QSpinBox(w);
+            sides->setRange(3, 64);
+            sides->setValue(m_prim.sides);
+            QObject::connect(sides, &QSpinBox::valueChanged, sides, [this](int n) {
+                if (m_updatingPanel)
+                    return;
+                m_prim.sides = n;
+                pushPreview();
+            });
+            form->addRow(QObject::tr("Sides"), sides);
+            field(QObject::tr("Diameter (%1, corners)").arg(dia), &m_prim.diameter, "/diameter", 0.001);
+        }
+        else if (m_type == FeatureType::Torus)
+            field(QObject::tr("Outer diameter (%1)").arg(dia), &m_prim.diameter, "/diameter", 0.001);
+        else if (m_type != FeatureType::Sphere)
+            field(QObject::tr("Diameter (%1)").arg(dia), &m_prim.diameter, "/diameter", 0.001);
         m_valueBox->setRange(-1e5, 1e5);
         m_valueBox->setSuffix(" mm");
-        form->addRow(QObject::tr("Height (Z)"), m_valueBox);
+        form->addRow(m_type == FeatureType::Sphere  ? QObject::tr("Diameter (%1)").arg(dia)
+                     : m_type == FeatureType::Torus ? QObject::tr("Tube diameter (%1)").arg(dia)
+                                                    : QObject::tr("Height (Z)"),
+                     m_valueBox);
         m_opBox = new QComboBox(w);
         m_opBox->addItems({QObject::tr("New body"), QObject::tr("Join"), QObject::tr("Cut")});
         form->addRow(QObject::tr("Operation"), m_opBox);

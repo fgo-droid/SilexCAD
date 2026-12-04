@@ -68,7 +68,6 @@ private:
     // gizmo
     bool gizmoCenter(Vec3* c, double* worldLen) const;
     int hitGizmo(QPointF px) const;  ///< 0..2 arrows X Y Z, 3..5 arcs, -1 none
-    std::vector<QPointF> arcPoints(int axis, const Vec3& c, double r) const;
 
     std::string m_type;
     FeaturePtr m_existing;

@@ -22,6 +22,9 @@ qt_add_executable(silex WIN32
     SketchEditor.h SketchEditor.cpp
     ViewCube.h ViewCube.cpp
     DirectEditor.h DirectEditor.cpp
+    MoveGizmo.h MoveGizmo.cpp
+    Translator.h Translator.cpp
+    CommandPalette.h CommandPalette.cpp
     HoleEditor.h HoleEditor.cpp
     TextEditor.h TextEditor.cpp
     ComponentLibrary.h ComponentLibrary.cpp
@@ -74,6 +77,25 @@ qt_add_resources(silex "silex_legal"
         ${PROJECT_SOURCE_DIR}/LICENSE
         ${PROJECT_SOURCE_DIR}/THIRD-PARTY-NOTICES.txt
 )
+
+# v0.8: application icon (window / taskbar through Qt, silex.exe file icon through the .rc)
+qt_add_resources(silex "silex_icon"
+    PREFIX "/"
+    BASE "${PROJECT_SOURCE_DIR}/resources"
+    FILES ${PROJECT_SOURCE_DIR}/resources/icons/silex.png
+)
+if(WIN32)
+    target_sources(silex PRIVATE ${PROJECT_SOURCE_DIR}/resources/icons/silex.rc)
+endif()
+
+# v0.8: user interface translations (tools/i18n/extract_tr.py --check lists the missing strings)
+if(EXISTS "${PROJECT_SOURCE_DIR}/resources/i18n/fr.json")
+    qt_add_resources(silex "silex_i18n"
+        PREFIX "/"
+        BASE "${PROJECT_SOURCE_DIR}/resources"
+        FILES ${PROJECT_SOURCE_DIR}/resources/i18n/fr.json
+    )
+endif()
 
 # v0.4 lot 3: lessons of the guided mode
 qt_add_resources(silex "silex_tutorials"

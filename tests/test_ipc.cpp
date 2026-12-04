@@ -550,6 +550,51 @@ TEST(Ipc, ErgonomicsPrimitivesAndPressPullHeadless)
     EXPECT_THROW(silex.call("press_pull", {{"face_id", "nope"}, {"distance_mm", 5}}), std::runtime_error);
 }
 
+TEST(Ipc, V08PrimitivesAndAlignBoxesHeadless)
+{
+    int argc = 1;
+    char name[] = "silex_ipc_tests";
+    char* argv[] = {name, nullptr};
+    QCoreApplication app(argc, argv);
+    SilexProcess silex;
+    ASSERT_TRUE(silex.connected());
+    const Json methods = silex.call("ping")["methods"];
+    for (const char* m : {"create_sphere", "create_cone", "create_torus", "create_prism", "create_wedge",
+                          "align_bounding_boxes"})
+        EXPECT_NE(std::find(methods.begin(), methods.end(), m), methods.end()) << m;
+
+    const auto vol = [](const Json& r) { return r["body"]["volume_mm3"].get<double>(); };
+    EXPECT_NEAR(vol(silex.call("create_sphere", {{"diameter_mm", 20}, {"center", {0, 0}}})), 4.0 / 3 * kPi * 1000, 1e-3);
+    EXPECT_NEAR(vol(silex.call("create_cone", {{"diameter_mm", 20}, {"height_mm", 30}, {"center", {40, 0}}})),
+                kPi * 100 * 30 / 3, 1e-3);
+    EXPECT_NEAR(vol(silex.call("create_torus", {{"outer_diameter_mm", 30}, {"tube_diameter_mm", 6}, {"center", {80, 0}}})),
+                2 * kPi * kPi * 12 * 9, 1e-3);
+    EXPECT_NEAR(vol(silex.call("create_prism", {{"sides", 6}, {"diameter_mm", 20}, {"height_mm", 10}, {"center", {0, 40}}})),
+                1.5 * std::sqrt(3.0) * 100 * 10, 1e-3);
+    const Json wedge = silex.call("create_wedge", {{"length_mm", 40}, {"width_mm", 20}, {"height_mm", 10}, {"center", {40, 40}}});
+    EXPECT_NEAR(vol(wedge), 40 * 20 * 10 / 2.0, 1e-3);
+
+    EXPECT_THROW(silex.call("create_torus", {{"outer_diameter_mm", 10}, {"tube_diameter_mm", 6}}), std::runtime_error);
+    EXPECT_THROW(silex.call("create_prism", {{"sides", 2}, {"diameter_mm", 10}, {"height_mm", 5}}), std::runtime_error);
+    EXPECT_THROW(silex.call("create_cone", {{"diameter_mm", 10}, {"top_diameter_mm", 10}, {"height_mm", 5}}),
+                 std::runtime_error);
+
+    // two boxes, align the second on the left side (x min) and the top (z max) of the first
+    const Json a = silex.call("create_box", {{"length_mm", 10}, {"width_mm", 10}, {"height_mm", 10}, {"center", {0, -60}}});
+    const Json b = silex.call("create_box", {{"length_mm", 20}, {"width_mm", 10}, {"height_mm", 30}, {"center", {50, -60}}});
+    Json r = silex.call("align_bounding_boxes", {{"body_ids", {a["body_id"], b["body_id"]}}, {"axis", "x"}, {"align", "min"}});
+    EXPECT_EQ(r["moved"], 1);  // a already is at the common minimum
+    r = silex.call("align_bounding_boxes", {{"body_ids", {a["body_id"], b["body_id"]}}, {"axis", "z"}, {"align", "max"},
+                                            {"reference_body_id", a["body_id"]}});
+    EXPECT_EQ(r["moved"], 1);
+    const Json ib = silex.call("inspect_body", {{"body_id", b["body_id"]}});
+    EXPECT_NEAR(ib["bbox"]["min"][0].get<double>(), -5, 1e-6);
+    EXPECT_NEAR(ib["bbox"]["max"][2].get<double>(), 10, 1e-6);
+    EXPECT_THROW(silex.call("align_bounding_boxes", {{"body_ids", {a["body_id"]}}}), std::runtime_error);
+    EXPECT_THROW(silex.call("align_bounding_boxes", {{"body_ids", {a["body_id"], b["body_id"]}}, {"axis", "w"}}),
+                 std::runtime_error);
+}
+
 TEST(Ipc, V04BodiesPlanesAndMatesHeadless)
 {
     int argc = 1;

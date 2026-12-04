@@ -16,6 +16,8 @@ enum class IconId {
     Midpoint, Symmetry, Concentric, Collinear, UnderConstrained,
     // ergonomics lot
     PressPull, Box, Cylinder,
+    // v0.8 primitives
+    Sphere, Cone, Torus, Prism, Wedge,
     // v0.4
     SplitBody, MoveBody, Align, DeleteFace, Eye, EyeOff, Plane, Rib, Printability, Thread, Learn, Hint,
     // v0.5

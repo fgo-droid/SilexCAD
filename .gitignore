@@ -7,3 +7,7 @@ CMakeUserPresets.json
 __pycache__/
 *.pyc
 exports/
+
+# local build folders and logs (any build*/ tree, e.g. build_v07)
+build*/
+*.log

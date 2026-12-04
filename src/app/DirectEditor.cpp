@@ -15,6 +15,7 @@
 
 #include "ExprSpinBox.h"
 #include "Icons.h"
+#include "MoveGizmo.h"
 #include "ModelController.h"
 #include "Theme.h"
 #include "Viewport.h"
@@ -24,32 +25,7 @@ namespace silex::ui {
 
 namespace {
 
-QVector3D toQ(const Vec3& v) { return {float(v.x), float(v.y), float(v.z)}; }
-
-const Vec3 kAxes[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-const QColor kAxisColors[3] = {QColor(0xe0, 0x60, 0x60), QColor(0x70, 0xc8, 0x70), QColor(0x4a, 0xa3, 0xff)};
 const char* kFieldPtr[6] = {"/dx", "/dy", "/dz", "/rx", "/ry", "/rz"};
-
-double segDist(QPointF p, QPointF a, QPointF b)
-{
-    const QPointF d = b - a;
-    const double l2 = d.x() * d.x() + d.y() * d.y();
-    double t = l2 > 1e-12 ? ((p.x() - a.x()) * d.x() + (p.y() - a.y()) * d.y()) / l2 : 0;
-    t = std::clamp(t, 0.0, 1.0);
-    const QPointF f = a + d * t;
-    return std::hypot(p.x() - f.x(), p.y() - f.y());
-}
-
-double axisParam(const Ray& r, const Vec3& o, const Vec3& d)
-{
-    const QVector3D O = toQ(o), D = toQ(d).normalized();
-    const QVector3D w0 = O - r.origin;
-    const float b = QVector3D::dotProduct(D, r.dir);
-    const float dd = QVector3D::dotProduct(D, w0);
-    const float e = QVector3D::dotProduct(r.dir, w0);
-    const float denom = 1.f - b * b;
-    return std::abs(denom) < 1e-6f ? 0 : (b * e - dd) / denom;
-}
 
 double* fieldOf(TransformBodyParams& p, int i)
 {
@@ -486,51 +462,19 @@ bool DirectEditor::gizmoCenter(Vec3* c, double* worldLen) const
     auto snap = m_ws.model()->snapshot();
     if (!snap)
         return false;
-    BBox box;
-    for (const auto& b : snap->bodies)
-        if (std::find(m_bodies.begin(), m_bodies.end(), b.id) != m_bodies.end() && b.mesh.bbox.valid()) {
-            box.add(b.mesh.bbox.min);
-            box.add(b.mesh.bbox.max);
-        }
+    const BBox box = gizmo::bodiesBox(*snap, m_bodies);
     if (!box.valid())
         return false;
     *c = (box.min + box.max) * 0.5 + Vec3{m_tp.dx, m_tp.dy, m_tp.dz};
-    Viewport* vp = m_ws.viewport();
-    *worldLen = vp->camera().pixelSize(vp->size()) * 80;  // constant on screen
+    *worldLen = gizmo::worldLength(m_ws.viewport());  // constant on screen
     return true;
-}
-
-std::vector<QPointF> DirectEditor::arcPoints(int axis, const Vec3& c, double r) const
-{
-    const Vec3 u = kAxes[(axis + 1) % 3], v = kAxes[(axis + 2) % 3];
-    std::vector<QPointF> pts;
-    for (int k = 0; k <= 48; ++k) {
-        const double t = 2 * M_PI * k / 48;
-        QPointF q;
-        if (m_ws.viewport()->toScreen(c + u * (r * std::cos(t)) + v * (r * std::sin(t)), &q))
-            pts.push_back(q);
-    }
-    return pts;
 }
 
 int DirectEditor::hitGizmo(QPointF px) const
 {
     Vec3 c;
     double L;
-    if (!gizmoCenter(&c, &L))
-        return -1;
-    QPointF s0, s1;
-    for (int a = 0; a < 3; ++a)
-        if (m_ws.viewport()->toScreen(c, &s0) && m_ws.viewport()->toScreen(c + kAxes[a] * L, &s1) &&
-            std::hypot(px.x() - s1.x(), px.y() - s1.y()) < 11)
-            return a;
-    for (int a = 0; a < 3; ++a) {
-        const auto pts = arcPoints(a, c, L * 0.62);
-        for (size_t k = 1; k < pts.size(); ++k)
-            if (segDist(px, pts[k - 1], pts[k]) < 5)
-                return 3 + a;
-    }
-    return -1;
+    return gizmoCenter(&c, &L) ? gizmo::hit(m_ws.viewport(), c, L, px) : -1;
 }
 
 bool DirectEditor::mousePress(QMouseEvent* e)
@@ -547,7 +491,7 @@ bool DirectEditor::mousePress(QMouseEvent* e)
     double L;
     gizmoCenter(&c, &L);
     if (h < 3)
-        m_dragT0 = axisParam(m_ws.viewport()->camera().ray(e->position(), m_ws.viewport()->size()), c, kAxes[h]);
+        m_dragT0 = gizmo::axisParam(m_ws.viewport(), e->position(), c, h);
     return true;
 }
 
@@ -560,21 +504,14 @@ bool DirectEditor::mouseMove(QMouseEvent* e)
             return true;
         double v;
         if (m_drag < 3) {
-            const Vec3 c0 = c - kAxes[m_drag] * (*fieldOf(m_tp, m_drag) - m_dragStart);
-            const double t = axisParam(m_ws.viewport()->camera().ray(e->position(), m_ws.viewport()->size()), c0, kAxes[m_drag]);
+            const Vec3 c0 = c - gizmo::kAxes[m_drag] * (*fieldOf(m_tp, m_drag) - m_dragStart);
+            const double t = gizmo::axisParam(m_ws.viewport(), e->position(), c0, m_drag);
             v = m_dragStart + (t - m_dragT0);
             if (e->modifiers() & Qt::ControlModifier)
                 v = std::round(v);
         }
         else {
-            QPointF sc;
-            m_ws.viewport()->toScreen(c, &sc);
-            const double a0 = std::atan2(m_dragPx0.y() - sc.y(), m_dragPx0.x() - sc.x());
-            const double a1 = std::atan2(e->position().y() - sc.y(), e->position().x() - sc.x());
-            // screen y is down; turn the right way depending on whether the axis faces the camera
-            const QVector3D fwd = m_ws.viewport()->camera().forward();
-            const double sign = QVector3D::dotProduct(fwd, toQ(kAxes[m_drag - 3])) > 0 ? 1.0 : -1.0;
-            v = m_dragStart + sign * (a1 - a0) * 180.0 / M_PI;
+            v = m_dragStart + gizmo::dragAngle(m_ws.viewport(), c, m_drag - 3, m_dragPx0, e->position());
             if (e->modifiers() & Qt::ControlModifier)
                 v = std::round(v / 15) * 15;
         }
@@ -606,32 +543,8 @@ void DirectEditor::paintOverlay(QPainter& p)
 {
     Vec3 c;
     double L;
-    if (gizmoCenter(&c, &L)) {
-        QPointF s0, s1;
-        for (int a = 0; a < 3; ++a) {  // rotation arcs
-            const auto pts = arcPoints(a, c, L * 0.62);
-            QColor col = kAxisColors[a];
-            col.setAlpha(m_hover == 3 + a || m_drag == 3 + a ? 255 : 150);
-            p.setPen(QPen(col, m_hover == 3 + a || m_drag == 3 + a ? 3.2 : 2.0));
-            p.drawPolyline(pts.data(), int(pts.size()));
-        }
-        for (int a = 0; a < 3; ++a)  // translation arrows
-            if (m_ws.viewport()->toScreen(c, &s0) && m_ws.viewport()->toScreen(c + kAxes[a] * L, &s1)) {
-                const bool hot = m_hover == a || m_drag == a;
-                const QColor col = hot ? QColor(0xff, 0xd0, 0x40) : kAxisColors[a];
-                p.setPen(QPen(col, 2.6, Qt::SolidLine, Qt::RoundCap));
-                p.drawLine(s0, s1);
-                QPointF d = s1 - s0;
-                const double len = std::hypot(d.x(), d.y());
-                if (len > 1) {
-                    d /= len;
-                    const QPointF n(-d.y(), d.x());
-                    p.setBrush(col);
-                    p.drawPolygon(QPolygonF{s1 + d * 12, s1 + n * 6, s1 - n * 6});
-                    p.setBrush(Qt::NoBrush);
-                }
-            }
-    }
+    if (gizmoCenter(&c, &L))
+        gizmo::paint(p, m_ws.viewport(), c, L, m_drag >= 0 ? m_drag : m_hover);
     // header
     QString hint;
     if (m_type == FeatureType::RemoveBody)

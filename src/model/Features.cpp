@@ -146,6 +146,10 @@ void to_json(Json& j, const PrimitiveParams& v)
 {
     j = Json{{"plane", v.plane},   {"centerX", v.centerX}, {"centerY", v.centerY}, {"length", v.length},
              {"width", v.width},   {"diameter", v.diameter}, {"height", v.height},  {"op", toString(v.op)}};
+    if (v.topDiameter != 0)  // v0.8 fields: written only when used (older files stay byte-identical)
+        j["topDiameter"] = v.topDiameter;
+    if (v.sides != 6)
+        j["sides"] = v.sides;
     if (!v.targetBody.empty())
         j["targetBody"] = v.targetBody;
 }
@@ -158,6 +162,8 @@ void from_json(const Json& j, PrimitiveParams& v)
     v.width = j.value("width", 20.0);
     v.diameter = j.value("diameter", 20.0);
     v.height = j.value("height", 10.0);
+    v.topDiameter = j.value("topDiameter", 0.0);
+    v.sides = j.value("sides", 6);
     v.op = booleanOpFromString(j.value("op", std::string("NewBody")));
     v.targetBody = j.value("targetBody", std::string{});
 }

@@ -452,6 +452,21 @@ KernelSelfTest KernelEngine::selfTest()
     return r;
 }
 
+std::vector<KernelEngine::BodyBrep> KernelEngine::bodiesAsBrep(const DocState& state, const std::vector<Uuid>& bodies)
+{
+    std::vector<BodyBrep> out;
+    Recompute r;
+    ComputeOutput res = r.run(state, {}, {});
+    for (const Uuid& id : bodies) {
+        const auto it = res.state.bodies.find(id);
+        if (it == res.state.bodies.end())
+            continue;
+        const auto nm = res.state.bodyNames.find(id);
+        out.push_back({id, nm != res.state.bodyNames.end() ? nm->second : std::string("Body"), shapeToBrep(it->second.shape())});
+    }
+    return out;
+}
+
 std::string KernelEngine::importStepAsBrep(const std::string& path)
 {
     try {
