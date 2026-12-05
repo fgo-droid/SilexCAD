@@ -939,7 +939,7 @@ void MainWindow::rebuildDefaultInspector()
            "S sketch · E extrude · R revolve · F fillet · C chamfer<br>") + nav +
         tr("Alt+left: orbit · W: fit selection · Home: fit all · 0/1/3/7: views<br>"
            "Double-click a profile: extrude · a timeline item: edit<br>"
-           "Click a body: select it · click again: face / edge (Ctrl: add) · B: combine<br>"
+           "Body-first mode: click = body, double-click = face · Ctrl+click: add/remove · Ctrl+A: all bodies<br>"
            "Selected bodies: drag the arrows / arcs (Ctrl: grid / 15°)<br>"
            "Arrows: move by the grid step (Shift ×10) · Ctrl+↑↓ / PgUp PgDn: Z<br>"
            "L: align the selected bodies (min / center / max) · D: duplicate<br>"
@@ -1009,7 +1009,7 @@ QToolButton* MainWindow::buildHelpButton(QWidget* parent)
                                      10000);
         });
     }
-    QAction* bodyFirst = menu->addAction(tr("Click selects the whole body (click again: face / edge)"));
+    QAction* bodyFirst = menu->addAction(tr("Click selects the body; double-click selects a face"));
     bodyFirst->setCheckable(true);
     bodyFirst->setChecked(m_ws->bodyFirst());
     connect(bodyFirst, &QAction::toggled, this, [this](bool on) {

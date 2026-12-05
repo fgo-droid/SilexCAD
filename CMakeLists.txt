@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(Silex VERSION 0.8.0 DESCRIPTION "Open-source parametric 3D CAD" LANGUAGES CXX)
+project(Silex VERSION 0.8.1 DESCRIPTION "Open-source parametric 3D CAD" LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

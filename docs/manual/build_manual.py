@@ -4,6 +4,7 @@
 
 Inputs : docs/manual/img/*.png (captures made through the MCP server and `silex --screenshot`).
 Output : docs/manual/Silex_Manuel_utilisateur.docx
+Before distribution: refresh the TOC/page fields in Word, save, then inspect the rendered pages.
 """
 from pathlib import Path
 
@@ -276,7 +277,7 @@ def build():
     para.alignment = WD_ALIGN_PARAGRAPH.CENTER
     para.add_run().add_picture(str(IMG / "step_08.png"), width=Cm(13))
     d.add_paragraph()
-    m.p("Version 0.8  ·  Décembre 2026", size=11, color=GREY, align=WD_ALIGN_PARAGRAPH.CENTER)
+    m.p("Version 0.8.1  ·  Décembre 2026", size=11, color=GREY, align=WD_ALIGN_PARAGRAPH.CENTER)
     m.page_break()
 
     title = m.p("Sommaire", size=20, color=ACCENT)  # not a heading: it must not list itself
@@ -307,7 +308,7 @@ def build():
     m.h2("1.3 Installer et lancer Silex")
     m.p("Silex est **portable** : pas d'installateur, il suffit de copier son dossier.")
     m.steps([
-        "Copie le dossier `bin\\Release` (environ 120 Mo) où tu veux, par exemple `C:\\Silex` ou une clé USB. "
+        "Décompresse le ZIP Windows v0.8.1, puis copie le dossier complet `Silex-0.8.1` où tu veux, par exemple `C:\\Silex` ou une clé USB. "
         "Il contient tout : le programme, les leçons, les exemples, les composants, la police du texte, les licences "
         "et la passerelle IA `mcp_server.py`. Aucun chemin n'est figé : le dossier marche partout.",
         "Double-clique sur `silex.exe`.",
@@ -353,11 +354,11 @@ def build():
     m.h2("2.3 Sélectionner")
     m.bullets([
         "**Clic gauche** sur une pièce : la **pièce entière** est sélectionnée (ses cotes X × Y × Z s'affichent).",
-        "**Nouveau clic** sur la même pièce : tu choisis une **face** ou une **arête** (elle devient bleue).",
-        "`Ctrl` + clic : ajoute ou retire un élément de la sélection.",
-        "**Double-clic** sur une pièce : sélectionne la **pièce entière**. `Ctrl` + double-clic pour en ajouter d'autres.",
-        "`Échap` : vide la sélection.",
-        "Tu préfères viser directement les faces ? Décoche **Un clic sélectionne le corps entier** (*Click selects the whole body*) dans le menu **?**.",
+        "**Double-clic** sur une pièce : sélectionne la **face cliquée**. Deux clics simples espacés gardent la pièce entière.",
+        "`Ctrl` + clic (ou `Maj` + clic) : ajoute ou retire uniquement la pièce cliquée.",
+        "`Ctrl+A`, dans la vue 3D hors édition : sélectionne toutes les pièces **visibles**.",
+        "Clic dans le **vide** ou `Échap` : vide la sélection. Glisser dans le vide conserve la sélection par cadre.",
+        "Dans le menu **?**, décoche **Clic : sélectionner la pièce ; double-clic : sélectionner une face** pour retrouver le mode historique : clic face/arête, double-clic pièce. Le choix précédent est conservé après mise à jour.",
         "En survolant un élément, son **nom** s'affiche en bas à droite de la vue (voir § 4.10, utile pour comprendre les références).",
     ])
 
@@ -517,7 +518,7 @@ def build():
          "Volume : 90 125 mm³."),
         ("Étape 5 — Le renfort (esquisse sur une face)",
          "Ajouter la marche de 25 mm devant le montant, en dessinant directement sur la semelle.",
-         ["Clique sur la **face supérieure de la semelle** pour la sélectionner, puis appuie sur `S` : l'esquisse se pose sur cette face.",
+         ["Double-clique sur la **face supérieure de la semelle** pour la sélectionner, puis appuie sur `S` : l'esquisse se pose sur cette face.",
           "`R` : rectangle 40 × 10 collé contre le montant.",
           "`E`, distance `15`, **Join** (10 de semelle + 15 = 25 de haut)."],
          "Volume : 96 125 mm³."),
@@ -571,7 +572,7 @@ def build():
     # ---------------------------------------------------------------- 4. advanced
     m.h1("4. Fonctions avancées")
     m.h2("4.1 Esquisser sur une face")
-    m.p("Au lieu des plans XY, XZ ou YZ, tu peux dessiner sur **n'importe quelle face plane** : sélectionne-la "
+    m.p("Au lieu des plans XY, XZ ou YZ, tu peux dessiner sur **n'importe quelle face plane** : sélectionne-la par double-clic (clic simple en mode historique), "
         "puis appuie sur `S` (ou appuie sur `S` puis clique la face). L'esquisse reste « accrochée » à cette face : "
         "si la pièce change de hauteur, l'esquisse suit.")
     m.h2("4.2 Révolution")
@@ -674,16 +675,16 @@ def build():
     m.h2("4.8 Combiner des pièces : fusion, soustraction, intersection")
     m.p("Quand ton projet contient plusieurs corps, tu peux les combiner après coup.")
     m.steps([
-        "**Double-clique** sur la première pièce : c'est la **cible** (elle s'affichera en orange).",
-        "`Ctrl` + **double-clic** sur les autres pièces (les **outils**, en bleu). Tu peux aussi cocher les pièces dans l'inspecteur.",
+        "**Clique** sur la première pièce : c'est la **cible** (elle s'affichera en orange). En mode historique, double-clique.",
+        "`Ctrl` + **clic** sur les autres pièces (les **outils**, en bleu). En mode historique : `Ctrl` + double-clic. Tu peux aussi cocher les pièces dans l'inspecteur.",
         "**Clic droit** : le menu propose **Fusionner**, **Soustraire de…** et **Intersecter**. Les mêmes boutons sont dans l'inspecteur.",
     ])
     m.p("Pour plus d'options (garder les pièces outils, par exemple), utilise l'outil **Combine** (`B`). Comme tout "
         "le reste, la combinaison apparaît dans la timeline et reste modifiable.")
     m.h2("4.9 Le menu radial")
-    m.p("Maintiens le **clic droit**, donne un petit coup de souris vers la commande voulue et relâche : c'est "
-        "le **menu radial**. Après quelques jours, ton bras retient les directions et tu ne regardes plus le menu. "
-        "Un simple clic droit l'ouvre aussi en mode « clic ». Son contenu change selon le contexte : outils de "
+    m.p("En navigation **Cura**, un **clic droit sans glisser** ouvre le menu radial ; le clic droit glissé "
+        "fait tourner la vue. En navigation **Fusion**, maintiens le clic droit, vise la commande et relâche. "
+        "Son contenu change selon le contexte : outils de "
         "modélisation (jusqu'à 12 commandes réparties en cercle), outils d'esquisse, OK / Annuler pendant une édition, "
         "ou fusion quand plusieurs pièces sont sélectionnées.")
     m.h2("4.10 Les références persistantes (le « nommage topologique »)")
@@ -780,7 +781,7 @@ def build():
         "Une cote temporaire jaune s'affiche dans la vue. Un troisième clic démarre une nouvelle mesure. `Échap` ferme l'outil.",
     ])
     m.image(IMG / "v03_measure.png", "Jeu de 0,25 mm mesuré entre le couvercle et le boîtier", width_cm=15)
-    m.p("Quand **une seule pièce** est sélectionnée (double-clic), l'inspecteur affiche en permanence son **volume**, sa "
+    m.p("Quand **une seule pièce** est sélectionnée (clic, ou double-clic en mode historique), l'inspecteur affiche en permanence son **volume**, sa "
         "**surface**, sa **boîte englobante** et sa **masse estimée** d'après la densité de son matériau (PLA par défaut).")
 
     m.h2("4.17 Vérifier l'emboîtement (Maj+I)")
@@ -823,7 +824,7 @@ def build():
     m.image(IMG / "v03_loft.png", "Adaptateur carré 40 mm vers rond Ø24 mm", width_cm=15)
 
     m.h2("4.21 Matériaux et export 3MF (Ctrl+3)")
-    m.p("Sélectionne une pièce (double-clic) : l'inspecteur propose un **matériau** (PLA Blanc, PETG Noir, ABS Gris, Résine "
+    m.p("Sélectionne une pièce (clic, ou double-clic en mode historique) : l'inspecteur propose un **matériau** (PLA Blanc, PETG Noir, ABS Gris, Résine "
         "Translucide, PCB Vert, Aluminium, Acier), une **couleur**, une **opacité** (pour voir à travers un boîtier) et la "
         "**densité** utilisée pour la masse.")
     m.image(IMG / "v03_properties.png", "Propriétés physiques et matériau du boîtier (PETG, 17,31 g)", width_cm=15)
@@ -931,7 +932,7 @@ def build():
 
     m.h2("4.25 v0.4 — Gérer les corps et les faces directement")
     m.table(["Action", "Comment", "Ce qui se passe"], [
-        ["Supprimer un corps", "Double-clic sur la pièce, `Suppr`", "Une étape **RemoveBody** est ajoutée à la timeline : les fonctions qui ont créé la pièce restent intactes, `Ctrl+Z` la fait revenir."],
+        ["Supprimer un corps", "Clic sur la pièce, `Suppr` (double-clic en mode historique)", "Une étape **RemoveBody** est ajoutée à la timeline : les fonctions qui ont créé la pièce restent intactes, `Ctrl+Z` la fait revenir."],
         ["Masquer / montrer", "`V` (rien de sélectionné : tout réapparaît), œil dans l'Inspecteur", "Affichage seulement ; une pièce masquée ne se sélectionne plus. Clic droit > **Isolate** / **Unisolate**."],
         ["Supprimer une face", "Clic sur la face (congé, chanfrein, poche, trou), `Suppr`", "Étape **DeleteFace** : la face disparaît et les faces voisines se prolongent pour refermer la pièce. Fonctionne aussi sur un STEP importé sans historique."],
         ["Scinder un corps", "Barre *Modèle* > **Split Body**", "La pièce est coupée par un plan (XY / XZ / YZ décalé, face plane ou plan de construction) en `<Nom>_1` (sous le plan) et `<Nom>_2`. Idéal pour faire fond + couvercle d'un boîtier fermé."],
@@ -1286,13 +1287,13 @@ def build():
     m.h1("6. Aide-mémoire des raccourcis")
     m.table(["Contexte", "Raccourcis"], [
         ["Modélisation directe", "`Q` pousser / tirer · `Maj+B` boîte · `Maj+Y` cylindre · Create ▾ : sphère, cône, tore, prisme, coin · ViewCube : clic face / arête / coin, glisser = orbite, Maison"],
-        ["Pièces (v0.8)", "clic : pièce entière, 2e clic : face / arête · flèches / arcs du gizmo · flèches clavier (`Maj` ×10, `PgUp`/`PgDn`) · `L` aligner · `D` dupliquer · `Ctrl+C` / `Ctrl+V` · `W` cadrer la sélection · `Ctrl+K` chercher une commande"],
+        ["Pièces (v0.8)", "clic : pièce entière, double-clic : face, Ctrl+clic : ajouter/retirer, Ctrl+A : pièces visibles · flèches / arcs du gizmo · flèches clavier (`Maj` ×10, `PgUp`/`PgDn`) · `L` aligner · `D` dupliquer · `Ctrl+C` / `Ctrl+V` · `W` cadrer la sélection · `Ctrl+K` chercher une commande"],
         ["Corps & faces (v0.4)", "`Suppr` supprimer corps / face (étape annulable) · `V` masquer / montrer · clic droit : Isolate, Move / Copy, Align, Split body"],
         ["Apprendre (v0.4)", "`F1` mode guidé · Expliquer (esquisse) · Hint · Guided tour"],
         ["Makers (v0.5)", "`Maj+H` perçage / insert · Create ▾ : Insert Component, Enclosure Wizard · Modify ▾ : Lay Flat on Bed · Bed (barre d'état) · Learn : défis, Créer une leçon, Tuteur IA · bouton de profil Essentiel / Complet"],
         ["Trio Makers (v0.7)", "`Maj+T` texte en relief / gravé (hors esquisse) · `{paramètre}` dans le texte · esquisse : `Ctrl+Maj+I` importer SVG / DXF, bouton Image, clic droit > Calibrate image"],
         ["Fiabilité (v0.7)", "menu **?** : About / Licenses, Autosave (1 à 15 min), dossier de récupération · `silex --doctor` · `--recover <fichier>`"],
-        ["Sélection", "glisser dans le vide : → fenêtre (entièrement dedans) · ← capture (touché) · Ctrl+A (esquisse) · N vue normale (esquisse) · clic droit : contraintes compatibles"],
+        ["Sélection", "glisser dans le vide : → fenêtre (entièrement dedans) · ← capture (touché) · Ctrl+A : pièces visibles en 3D / toute l'esquisse en 2D · N vue normale (esquisse) · clic droit : contraintes compatibles"],
         ["Modèle", "`S` esquisse · `E` extrusion · `R` révolution · `F` congé · `C` chanfrein · `H` coque · `B` combiner · `M` symétrie · `Maj+P` répétition linéaire · `Maj+C` répétition circulaire · `Maj+W` balayage · `Maj+L` lissage · `W` cadrer · `0 1 3 7` vues"],
         ["Analyse (v0.3)", "`I` mesure · `Maj+I` interférences · `Alt+S` vue en coupe · `Ctrl+P` paramètres · `Ctrl+D` mise en plan"],
         ["Esquisse", "`L` ligne · `R` rectangle · `Maj+R` rectangle par centre · `C` cercle · `A` arc · `U` oblong · `D` cote · `E` projeter · `X` construction · `Suppr` effacer · `Entrée` terminer"],

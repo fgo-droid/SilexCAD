@@ -232,7 +232,7 @@ void Workspace::combineSelected(BooleanOp op)
 {
     const std::vector<Uuid> bodies = selectedBodies();
     if (bodies.size() < 2) {
-        status(tr("Select at least two bodies (double-click a body, Ctrl+double-click to add)"));
+        status(tr("Select at least two whole bodies (Ctrl to add, or box select)"));
         return;
     }
     if (m_session) {
@@ -710,7 +710,7 @@ void Workspace::deleteSelection()
                    .arg(QString::fromStdString(name)));
         return;
     }
-    status(tr("Select a body (double-click) or faces to delete"));
+    status(tr("Select whole bodies or faces to delete"));
 }
 
 void Workspace::visibilityUpdated()
@@ -737,7 +737,7 @@ void Workspace::toggleVisibility()
     const auto ids = selectedBodies();
     if (ids.empty()) {
         if (m_hl.hiddenBodies.empty()) {
-            status(tr("Select bodies to hide (double-click a body), V again to show them"));
+            status(tr("Select whole bodies to hide; V again to show them"));
             return;
         }
         m_hl.hiddenBodies.clear();
@@ -1098,35 +1098,18 @@ void Workspace::viewportMousePress(QMouseEvent* e)
         return;
     }
     const SelItem pick = selectionLevel(hit);
-    std::vector<SelItem> sel = additive ? m_hl.selected : std::vector<SelItem>{};
-    if (pick.valid()) {
-        if (pick.kind != SelKind::Body)  // going down to a face / edge: the whole body is no longer selected
-            std::erase_if(sel, [&](const SelItem& s) { return s.kind == SelKind::Body && s.owner == pick.owner; });
-        auto it = std::find_if(sel.begin(), sel.end(), [&](const SelItem& s) { return s.sameAs(pick); });
-        if (it != sel.end())
-            sel.erase(it);
-        else
-            sel.push_back(pick);
-    }
-    setSelection(std::move(sel));
+    setSelection(selectionAfterPick(m_hl.selected, pick, additive));
     if (pick.kind == SelKind::Body && hit.kind != SelKind::Body)
-        status(tr("Body selected: arrows / gizmo to move it · click it again to pick a face or an edge"), 4000);
+        status(tr("Body selected: arrows / gizmo to move it · double-click to pick a face"), 4000);
 }
 
-/// Body-first selection: a face / edge click selects its whole body, unless that body is already
-/// selected (as a body, or through one of its faces / edges): then the click picks the face / edge.
+/// Body-first mode always selects the clicked body. Only a double-click drills down to a face.
 SelItem Workspace::selectionLevel(const SelItem& hit) const
 {
     if (!m_bodyFirst || m_session || m_pickingPlane || m_layFlatPick ||
         (hit.kind != SelKind::Face && hit.kind != SelKind::Edge))
         return hit;
-    const bool bodyInSelection = std::any_of(m_hl.selected.begin(), m_hl.selected.end(), [&](const SelItem& s) {
-        return (s.kind == SelKind::Body || s.kind == SelKind::Face || s.kind == SelKind::Edge) && s.owner == hit.owner;
-    });
-    if (bodyInSelection)
-        return hit;
-    const SelItem body = bodyItem(hit.owner);
-    return body.valid() ? body : hit;
+    return clickTarget(hit, bodyItem(hit.owner), true, false);
 }
 
 void Workspace::viewportMouseMove(QMouseEvent* e)
@@ -1258,13 +1241,24 @@ void Workspace::viewportMouseDoubleClick(QMouseEvent* e)
         return;
     if (m_session || m_pickingPlane || e->button() != Qt::LeftButton)
         return;
-    const SelItem hit = m_vp->pickAt(e->position(), currentFilter());
+    // A double-click in body-first mode must pick a face even near an edge.
+    const SelItem hit = m_vp->pickAt(e->position(), m_bodyFirst ? SelFilter::Faces | SelFilter::Profiles : currentFilter());
     if (hit.kind == SelKind::Profile) {
         setSelection({hit});
         startFeature(FeatureType::Extrude);
         return;
     }
-    // Double-click a face/edge: select the whole body (Ctrl/Shift: add to the selection).
+    if (m_bodyFirst) {
+        if (hit.kind == SelKind::Face) {
+            const bool additive = e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier);
+            auto sel = additive ? m_hl.selected : std::vector<SelItem>{};
+            // Qt delivers the first press before the double-click: replace that body's selection.
+            std::erase_if(sel, [&](const SelItem& s) { return s.owner == hit.owner; });
+            setSelection(selectionAfterPick(sel, clickTarget(hit, bodyItem(hit.owner), true, true), true));
+        }
+        return;
+    }
+    // Legacy mode: double-click selects the whole body (Ctrl/Shift: toggle).
     if (hit.kind == SelKind::Face || hit.kind == SelKind::Edge) {
         const bool additive = e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier);
         if (additive)
@@ -1280,6 +1274,16 @@ void Workspace::viewportMouseDoubleClick(QMouseEvent* e)
 bool Workspace::viewportKeyPress(QKeyEvent* e)
 {
     if (!m_session && !m_pickingPlane && e->modifiers() == Qt::ControlModifier) {
+        if (e->key() == Qt::Key_A && !m_layFlatPick) {
+            std::vector<SelItem> sel;
+            if (auto snap = m_model->snapshot())
+                for (const auto& body : snap->bodies)
+                    if (!m_hl.hiddenBodies.count(body.id))
+                        if (auto item = bodyItem(body.id); item.valid())
+                            sel.push_back(item);
+            setSelection(std::move(sel));
+            return true;
+        }
         if (e->key() == Qt::Key_C)
             return copySelection();
         if (e->key() == Qt::Key_V)
@@ -1795,7 +1799,7 @@ void Workspace::duplicateSelection()
 {
     const std::vector<Uuid> bodies = quickMoveBodies();
     if (bodies.empty()) {
-        status(tr("Duplicate: select whole bodies first (double-click a body, or box select)"), 5000);
+        status(tr("Duplicate: select whole bodies first (or box select)"), 5000);
         return;
     }
     TransformBodyParams tp;
@@ -1815,7 +1819,7 @@ void Workspace::duplicateSelection()
 void Workspace::startAlignBoxes()
 {
     if (quickMoveBodies().size() < 2) {
-        status(tr("Align: select at least two whole bodies (double-click a body, Ctrl+double-click to add, or box select)"),
+        status(tr("Align: select at least two whole bodies (Ctrl to add, or box select)"),
                6000);
         return;
     }

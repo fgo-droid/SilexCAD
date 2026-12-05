@@ -12,7 +12,7 @@ Dessine, cote, imprime. Change une cote, tout suit.
 deux micro HDMI, la prise audio et la carte micro SD, entretoises, couvercle ventilé avec logo gravé.
 À ouvrir dans [`examples/boitier_raspberry_pi4.silex`](examples/boitier_raspberry_pi4.silex).*
 
-### [⬇️ Télécharger Silex 0.8 pour Windows](https://github.com/fgo-droid/SilexCAD/releases/download/v0.8.0/Silex-0.8.0-windows-x64.zip)
+### [⬇️ Télécharger Silex 0.8.1 pour Windows](https://github.com/fgo-droid/SilexCAD/releases/download/v0.8.1/Silex-0.8.1-windows-x64.zip)
 
 *Gratuit · 48 Mo · rien à installer · Windows 10 et 11 (64 bits)*
 
@@ -52,7 +52,10 @@ angles.
 ### Manipuler tes pièces comme des briques 🆕
 
 Clique une pièce : elle est sélectionnée en entier et ses dimensions s'affichent. Tire ses flèches pour la
-déplacer, ses arcs pour la tourner, ou pousse-la au clavier. `L` aligne plusieurs pièces, `D` les duplique,
+déplacer, ses arcs pour la tourner, ou pousse-la au clavier. Un **double-clic** sélectionne une face ;
+`Ctrl+clic` ajoute ou retire une pièce et `Ctrl+A` sélectionne toutes les pièces visibles. Deux clics simples
+espacés restent au niveau de la pièce. Décoche cette modalité dans le menu **?** pour retrouver le clic
+sur une face et le double-clic sur une pièce. `L` aligne plusieurs pièces, `D` les duplique,
 `Ctrl+C` / `Ctrl+V` les copie d'un fichier à l'autre. Sphère, cône, tore, prisme et coin rejoignent la boîte et le
 cylindre. Chaque geste reste une étape modifiable de ta recette.
 
@@ -109,7 +112,7 @@ Arduino…), import de fichiers STEP de fabricants.
 
 Silex fonctionne sous **Windows 10 et 11 (64 bits)**.
 
-1. Télécharge [**Silex-0.8.0-windows-x64.zip**](https://github.com/fgo-droid/SilexCAD/releases/download/v0.8.0/Silex-0.8.0-windows-x64.zip)
+1. Télécharge [**Silex-0.8.1-windows-x64.zip**](https://github.com/fgo-droid/SilexCAD/releases/download/v0.8.1/Silex-0.8.1-windows-x64.zip)
    (48 Mo). Les autres versions et leurs notes sont sur la page [Releases](https://github.com/fgo-droid/SilexCAD/releases).
 2. Décompresse-le où tu veux : bureau, `C:\Silex`, clé USB…
 3. Double-clique sur `silex.exe`. C'est tout.
@@ -157,3 +160,9 @@ de contraintes de FreeCAD). Architecture, compilation, tests et outils MCP : voi
 Silex est un logiciel libre sous [licence MIT](LICENSE) : tu peux l'utiliser, le modifier et le partager, même
 pour un usage commercial. Les bibliothèques utilisées gardent leur propre licence : voir
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+
+## Version 0.8.1 et sauvegarde de compilation
+
+Le [rapport v0.8.1](rapport_implementation_v0_8_1_selection_et_compilation.md) décrit les nouveaux clics,
+les 137 tests et la première compilation sur un autre PC. Le [guide technique](docs/DEVELOPPEMENT.md#sauvegarde-ssd-et-recompilation-sans-reconstruire-les-dépendances)
+explique quels dossiers conserver pour éviter de reconstruire Qt et OpenCascade.

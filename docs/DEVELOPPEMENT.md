@@ -190,7 +190,7 @@ espace écran pour les arêtes.
     pack `.json + .silex`, « Mes leçons ») ; **tuteur IA socratique** (`--tutor-mode` ou bouton Learn) : le serveur
     IPC / MCP n'accepte plus que les commandes d'observation.
 * Combinaison de corps existants : union, soustraction et intersection, en conservant ou non les outils.
-  * Pour sélectionner une pièce entière, double-clique dessus (Ctrl+double-clic pour en ajouter
+  * Pour sélectionner une pièce entière, clique dessus (Ctrl+clic pour en ajouter ; en mode historique, double-clic / Ctrl+double-clic pour en ajouter
     d'autres), ou coche-la dans l'inspecteur.
   * Avec 2 pièces ou plus sélectionnées, le menu radial et l'inspecteur proposent « Fusionner »,
     « Soustraire » et « Intersecter » en un clic. La première pièce sélectionnée, en orange, sert de cible.
@@ -211,9 +211,9 @@ espace écran pour les arêtes.
 | Corps & faces (v0.4) | `Suppr` supprimer un corps / des faces (étape annulable) · `V` masquer / montrer · clic droit : Isolate, Move / Copy, Align, Split body |
 | Apprendre (v0.4) | `F1` mode guidé · Expliquer (esquisse) · Hint · Guided tour |
 | Makers (v0.5) | `Maj+H` perçage / insert · Create ▾ : Insert Component, Enclosure Wizard · Modify ▾ : Lay Flat on Bed · Bed (barre d'état) · profil Essentiel / Complet (en haut à droite) |
-| Sélection | glisser dans le vide : → fenêtre · ← capture · `Ctrl+A` (esquisse) · `N` vue normale (esquisse) · clic droit : contraintes compatibles |
+| Sélection | glisser dans le vide : → fenêtre · ← capture · `Ctrl+A` (pièces visibles en 3D / esquisse en 2D) · `N` vue normale (esquisse) · clic droit : contraintes compatibles |
 | Modélisation directe | `Q` pousser / tirer · `Maj+B` boîte · `Maj+Y` cylindre · Create ▾ : sphère, cône, tore, prisme, coin · ViewCube (faces, arêtes, coins, Maison) |
-| Corps (v0.8) | clic : corps entier, 2e clic : face / arête · gizmo flèches / arcs (`Ctrl` grille / 15°) · flèches clavier (`Maj` ×10, `PgUp`/`PgDn` Z) · `L` aligner · `D` dupliquer · `Ctrl+C` / `Ctrl+V` · `W` cadrer la sélection · `Ctrl+K` rechercher une commande |
+| Corps (v0.8) | clic : corps entier, double-clic : face, Ctrl+clic : ajouter/retirer, Ctrl+A : corps visibles · gizmo flèches / arcs (`Ctrl` grille / 15°) · flèches clavier (`Maj` ×10, `PgUp`/`PgDn` Z) · `L` aligner · `D` dupliquer · `Ctrl+C` / `Ctrl+V` · `W` cadrer la sélection · `Ctrl+K` rechercher une commande |
 | Modèle | `S` esquisse · `E` extrusion · `R` révolution · `F` congé · `C` chanfrein · `H` coque · `M` symétrie · `Maj+P` / `Maj+C` répétitions · `Maj+W` balayage · `Maj+L` lissage · `W`/`Home` cadrer · `0 1 3 7` vues |
 | Analyse (v0.3) | `I` mesure · `Maj+I` interférences · `Alt+S` coupe · `Ctrl+P` paramètres · `Ctrl+D` mise en plan · `Ctrl+3` export 3MF |
 | Esquisse | `L` ligne · `R` rectangle · `Maj+R` rectangle par centre · `C` cercle · `A` arc · `U` oblong · `D` cote · `X` construction · `Suppr` · `Entrée` terminer |
@@ -223,16 +223,23 @@ espace écran pour les arêtes.
 
 ## Compilation (Windows)
 
-Prérequis : Visual Studio 2022 avec la charge **Développement Desktop en C++**, et
-[vcpkg](https://github.com/microsoft/vcpkg) (`VCPKG_ROOT` doit pointer dessus).
+Prérequis : **Build Tools for Visual Studio 2022**, sans l'éditeur Visual Studio : MSVC v143 x64/x86,
+outils CMake/Ninja et SDK Windows. La v0.8.1 a été compilée sur un **autre PC pour la première fois** avec
+Build Tools 17.14.45, compilateur MSVC 19.44.35230 (toolset 14.44.35207), CMake 3.31.6-msvc6,
+Ninja 1.12.1 et SDK Windows 10.0.26100.0. Voir le [rapport complet](../rapport_implementation_v0_8_1_selection_et_compilation.md).
+
+Depuis une sauvegarde contenant les dépendances compilées :
 
 ```powershell
-$env:VCPKG_ROOT = "C:\Projects\vcpkg"
-cmake --preset windows                 # compile les dépendances via vcpkg.json (long la 1re fois)
-cmake --build --preset release
-ctest --preset release
+cd C:\Projects\SilexCAD_Build\Silex
+.\tools\build.ps1 -Offline -Test
 .\build\bin\Release\silex.exe --demo
 ```
+
+**Conserver `-Offline`** : cette option désactive l'installation automatique du manifeste vcpkg et
+réutilise `vcpkg_installed`. Sur un checkout neuf sans dépendances, une compilation initiale avec
+vcpkg reste nécessaire ; elle peut prendre des heures. Ne pas lancer cette opération pour restaurer
+la sauvegarde fournie.
 
 Options de `silex.exe` : `--demo` (pièce de démonstration), `--screenshot out.png` (capture puis
 quitte), `--edit <fonction>` et `--tool measure|interference|section|drawing|parameters|properties`
@@ -254,44 +261,58 @@ v0.5 : `--tutor-mode` (tuteur IA socratique), `--tool essential|bed|hole|compone
 
 Le preset `unix` compile sous Linux et macOS avec la même chaîne vcpkg.
 
-## Sauvegarde (NAS) et recompilation rapide
+## Sauvegarde SSD et recompilation sans reconstruire les dépendances
 
-Le dossier de travail pèse environ 23 Go, surtout à cause des fichiers intermédiaires de vcpkg. Pour
-recompiler, il suffit d'environ **1,1 Go** :
+Pour la v0.8.1, archiver le dossier parent **`C:\Temp\SilexCAD_Build_v08\SilexCAD_Build`** entier.
+Le ZIP de release et le ZIP des sources GitHub ne remplacent pas cette sauvegarde de développement.
 
-```powershell
-.\tools\backup.ps1 -Destination \\NAS\partage\Silex-dev
+```text
+SilexCAD_Build/
+  Silex/
+    .git/                 historique et modifications enregistrées
+    src/, tests/, docs/, resources/, tools/, third_party/, examples/
+    CMakeLists.txt, CMakePresets.json, vcpkg.json
+    vcpkg_installed/      indispensable : Qt, OpenCascade et autres dépendances déjà compilés
+    build/                facultatif : objets et exécutables de Silex pour l'ancien chemin
+  vcpkg/                  indispensable : exécutable, toolchain CMake, ports et métadonnées
+  vcpkg-archives/         recommandé : cache binaire de secours
+  LISEZMOI_BUILD.txt, rapports et cahiers des charges
 ```
 
-Le script copie en miroir, et seulement ce qui a changé si tu le relances :
+Conserver aussi les fichiers cachés, notamment `.git`. `Silex/build` peut être omis pour économiser
+de la place : sa reconstruction recompile **Silex**, pas Qt ni OpenCascade. Les répertoires
+`vcpkg/buildtrees`, `vcpkg/packages` et `vcpkg/downloads`, s'ils existent, sont des intermédiaires
+dispensables lorsque `Silex/vcpkg_installed` et le cache binaire sont conservés.
 
-| Copié vers… | Taille | Contenu |
-| --- | --- | --- |
-| `Silex\` | ~20 Mo | sources, docs, exemples, scripts |
-| `Silex\vcpkg_installed\` | ~510 Mo | dépendances **déjà compilées** (OCCT, Qt…), sans les symboles `.pdb` |
-| `vcpkg\` | ~36 Mo | l'outil vcpkg (fichier de toolchain et ports figés par `builtin-baseline`) |
-| `vcpkg-archives\` | ~585 Mo | cache binaire vcpkg, en plan B (option `-NoArchives` pour ne pas le copier) |
+### Restauration sur un nouveau chemin ou un autre PC
 
-Restauration et recompilation sur n'importe quel PC Windows équipé de Visual Studio 2022 avec la charge C++ :
-
-```powershell
-robocopy \\NAS\partage\Silex-dev C:\Projects /E
-C:\Projects\Silex\tools\build.ps1 -Offline -Test
-```
-
-`-Offline` ne lance jamais vcpkg : seul Silex est compilé. C'est vérifié depuis une copie : compilation
-complète et 39 tests réussis en **moins de 2 minutes**. Le script trouve tout seul le dossier `vcpkg\`
-placé à côté de `Silex\`.
-
-**Plan B**, si les dépendances doivent être régénérées (autre version de Visual Studio, `vcpkg.json`
-modifié…) : indique le cache binaire à vcpkg, puis compile normalement, sans `-Offline`. Les paquets dont la
-signature correspond sont restaurés depuis le cache en quelques minutes, au lieu d'être recompilés pendant
-environ 1 h 30.
+1. Installer les Build Tools C++ compatibles (versions validées ci-dessus) ; le compilateur et le SDK
+   sont installés séparément sur le PC et ne sont pas inclus dans le ZIP.
+2. Extraire le dossier complet, par exemple dans `D:\Dev\SilexCAD_Build`.
+3. Si `Silex/build` vient de l'ancien chemin, le renommer en `build_ancien_chemin` avant la première
+   compilation. Son cache CMake contient des chemins absolus ; les objets ne sont pas portables tels quels.
+4. Depuis `Silex`, utiliser uniquement la commande de restauration :
 
 ```powershell
-$env:VCPKG_DEFAULT_BINARY_CACHE = "C:\Projects\vcpkg-archives"
-C:\Projects\Silex\tools\build.ps1 -Test
+cd D:\Dev\SilexCAD_Build\Silex
+# Si VCPKG_ROOT était déjà défini pour un autre emplacement, le corriger :
+$env:VCPKG_ROOT = "D:\Dev\SilexCAD_Build\vcpkg"
+.\tools\build.ps1 -Offline -Test
 ```
+
+Le script trouve aussi automatiquement `vcpkg` à côté de `Silex` quand `VCPKG_ROOT` n'est pas défini.
+Ne pas modifier le triplet `x64-windows-release`, les dépendances ou le compilateur à l'aveugle :
+un changement incompatible peut imposer une reconstruction. Le cache `vcpkg-archives` est un
+secours dont la réutilisation dépend des signatures ABI ; ce n'est pas une garantie pour une autre chaîne.
+
+Avant de supprimer la copie HDD, vérifier l'intégrité du ZIP, son empreinte SHA-256 après copie sur
+le SSD et la présence de `vcpkg_installed/x64-windows-release/{bin,lib,include,share}`, de
+`vcpkg/scripts/buildsystems/vcpkg.cmake` et de `vcpkg/vcpkg.exe`. Idéalement, extraire et exécuter
+`build.ps1 -Offline -Test` depuis le SSD. La v0.8.1 valide déjà une restauration sur un autre PC :
+**137 tests réussis**, sans reconstruction des dépendances ; la durée dépend du PC.
+
+Le script historique `tools/backup.ps1` propose une sauvegarde sélective. Pour ce transfert,
+le plus simple est de zipper le dossier parent complet indiqué ci-dessus.
 
 ## Pilotage par une IA (MCP)
 
@@ -386,9 +407,12 @@ capture et l'export STEP/STL.
   en mode Cura, clic droit glissé = orbite, `Maj` + clic droit glissé = panoramique ; un clic droit **sans**
   glisser (< 5 px) rejoue l'appui au client et ouvre le menu radial. Le mode Fusion garde la navigation
   historique (milieu = pan, `Maj`+milieu / `Alt`+gauche = orbite). Implémentation : `Viewport::NavStyle`.
-* **Sélection « corps d'abord »** (réglage `ui/bodyFirst`, activé par défaut) : le premier clic sélectionne le
-  corps entier, un second clic sur ce corps descend à la face / l'arête (`Workspace::selectionLevel`). Le
-  survol teinte le corps entier.
+* **Sélection « corps d'abord »** (réglage `ui/bodyFirst`, activé par défaut, révisé en **v0.8.1**) :
+  clic = uniquement la pièce cliquée ; `Ctrl+clic` (ou `Maj+clic`) = ajouter/retirer la pièce ;
+  double-clic = face. Deux clics simples espacés gardent la pièce entière. `Ctrl+A` sélectionne les
+  corps visibles hors édition ; clic dans le vide = désélection. Option décochée : clic face/arête,
+  double-clic pièce. Les sessions d'édition et le double-clic sur les profils gardent leur fonctionnement.
+  La politique est testée dans `tests/test_selection.cpp` et partagée dans `src/app/Selection.h`.
 * **Gizmo sur les corps sélectionnés** (`src/app/MoveGizmo`, partagé avec DirectEditor) : 3 flèches + 3 arcs
   dès qu'un ou plusieurs corps sont sélectionnés, aperçu en direct, `Ctrl` = pas de grille / 15°, `Échap`
   annule. Le relâchement crée une étape `TransformBody`, **fusionnée** avec l'étape Move précédente si elle

@@ -11,6 +11,7 @@ add_executable(silex_tests
     test_v03.cpp
     test_sketch_pro.cpp
     test_ergonomics.cpp
+    test_selection.cpp
     test_v04.cpp
     test_v05.cpp
     TestPaths.h
