@@ -530,7 +530,7 @@ def build():
          "Le trou enlève 3 141,6 mm³ (π × 10² × 10)."),
         ("Étape 7 — Les deux trous Ø10 de la tête",
          "Percer la tête du montant, de l'avant vers l'arrière.",
-         ["Clique la **face avant du montant**, puis `S`.",
+         ["Double-clique la **face avant du montant**, puis `S`.",
           "Deux cercles de Ø10 à 55 mm de haut, écartés de 20 mm (X = −10 et X = +10).",
           "`E`, **Cut**, distance `20` (l'épaisseur du montant), en direction de la matière."],
          "Volume : 89 841,8 mm³."),
@@ -934,7 +934,7 @@ def build():
     m.table(["Action", "Comment", "Ce qui se passe"], [
         ["Supprimer un corps", "Clic sur la pièce, `Suppr` (double-clic en mode historique)", "Une étape **RemoveBody** est ajoutée à la timeline : les fonctions qui ont créé la pièce restent intactes, `Ctrl+Z` la fait revenir."],
         ["Masquer / montrer", "`V` (rien de sélectionné : tout réapparaît), œil dans l'Inspecteur", "Affichage seulement ; une pièce masquée ne se sélectionne plus. Clic droit > **Isolate** / **Unisolate**."],
-        ["Supprimer une face", "Clic sur la face (congé, chanfrein, poche, trou), `Suppr`", "Étape **DeleteFace** : la face disparaît et les faces voisines se prolongent pour refermer la pièce. Fonctionne aussi sur un STEP importé sans historique."],
+        ["Supprimer une face", "Double-clic sur la face (congé, chanfrein, poche, trou), `Suppr`", "Étape **DeleteFace** : la face disparaît et les faces voisines se prolongent pour refermer la pièce. Fonctionne aussi sur un STEP importé sans historique."],
         ["Scinder un corps", "Barre *Modèle* > **Split Body**", "La pièce est coupée par un plan (XY / XZ / YZ décalé, face plane ou plan de construction) en `<Nom>_1` (sous le plan) et `<Nom>_2`. Idéal pour faire fond + couvercle d'un boîtier fermé."],
         ["Déplacer / copier", "Clic droit > **Move / Copy**", "Gizmo : 3 flèches (translation) et 3 arcs (rotation), `Ctrl` pour arrondir au mm / à 15°, champs ΔX…Rz (paramètres acceptés), case **Create copy**."],
     ], [3.2, 4.6, 9.2])

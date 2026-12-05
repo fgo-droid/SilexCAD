@@ -14,7 +14,7 @@ deux micro HDMI, la prise audio et la carte micro SD, entretoises, couvercle ven
 
 ### [⬇️ Télécharger Silex 0.8.1 pour Windows](https://github.com/fgo-droid/SilexCAD/releases/download/v0.8.1/Silex-0.8.1-windows-x64.zip)
 
-*Gratuit · 48 Mo · rien à installer · Windows 10 et 11 (64 bits)*
+*Gratuit · portable · rien à installer · Windows 10 et 11 (64 bits)*
 
 [Découvrir](#ce-que-tu-peux-faire-avec-silex) · [Installer](#installer-silex) · [Toutes les versions](https://github.com/fgo-droid/SilexCAD/releases) · [Manuel utilisateur](docs/manual/Silex_Manuel_utilisateur.docx) · [Guide technique](docs/DEVELOPPEMENT.md)
 
@@ -113,7 +113,7 @@ Arduino…), import de fichiers STEP de fabricants.
 Silex fonctionne sous **Windows 10 et 11 (64 bits)**.
 
 1. Télécharge [**Silex-0.8.1-windows-x64.zip**](https://github.com/fgo-droid/SilexCAD/releases/download/v0.8.1/Silex-0.8.1-windows-x64.zip)
-   (48 Mo). Les autres versions et leurs notes sont sur la page [Releases](https://github.com/fgo-droid/SilexCAD/releases).
+   Les autres versions et leurs notes sont sur la page [Releases](https://github.com/fgo-droid/SilexCAD/releases).
 2. Décompresse-le où tu veux : bureau, `C:\Silex`, clé USB…
 3. Double-clique sur `silex.exe`. C'est tout.
 
